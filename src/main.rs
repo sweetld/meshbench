@@ -1,0 +1,585 @@
+mod capture;
+mod files;
+mod gpu;
+mod history;
+mod mesh;
+mod recovery;
+mod ui;
+use eframe::egui::{self as eg, *};
+use glam::{Mat4, Quat, Vec3};
+use gpu::*;
+use manifold3d::Manifold as Solid;
+use mesh::Mesh;
+use mesh::*;
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+};
+const BLUE: Color32 = Color32::from_rgb(15, 125, 182);
+const INK: Color32 = Color32::from_rgb(44, 59, 72);
+const PAPER: Color32 = Color32::from_rgb(244, 246, 248);
+const TOOLS: [&str; 9] = [
+    "Import", "Meshmix", "Select", "Sculpt", "Edit", "Analysis", "Shaders", "Export", "Print",
+];
+type Scene = Vec<Part>;
+enum JobResult {
+    Scene(Scene, usize),
+    Thickness(Vec<f32>),
+}
+struct Pending {
+    progress: Arc<std::sync::atomic::AtomicUsize>,
+    total: usize,
+    rx: mpsc::Receiver<Result<JobResult>>,
+    cancel: Arc<AtomicBool>,
+    name: String,
+}
+#[derive(Clone)]
+struct Settings {
+    size: f32,
+    brush: &'static str,
+    radius: f32,
+    strength: f32,
+    adaptive: bool,
+    shift: Vec3,
+    rot: Vec3,
+    scale: f32,
+    axis: usize,
+    plane: f32,
+    wall: f32,
+    res: f32,
+    ratio: f32,
+    angle: f32,
+    gap: f32,
+    post: f32,
+    depth: f32,
+    other: usize,
+}
+impl Settings {
+    fn matrix(&self, c: Vec3) -> Mat4 {
+        Mat4::from_scale_rotation_translation(
+            Vec3::splat(self.scale),
+            Quat::from_euler(
+                glam::EulerRot::ZYX,
+                self.rot.z.to_radians(),
+                self.rot.y.to_radians(),
+                self.rot.x.to_radians(),
+            ),
+            c + self.shift,
+        ) * Mat4::from_translation(-c)
+    }
+    fn reset(&mut self) {
+        self.shift = Vec3::ZERO;
+        self.rot = Vec3::ZERO;
+        self.scale = 1.
+    }
+}
+struct Dialog {
+    action: &'static str,
+    dir: PathBuf,
+    file: String,
+    confirm: bool,
+}
+struct Editor {
+    gpu: Arc<Gpu>,
+    cam: Camera,
+    parts: Scene,
+    index: usize,
+    tool: &'static str,
+    s: Settings,
+    history: Vec<history::Entry>,
+    future: Vec<history::Entry>,
+    selected: HashSet<usize>,
+    colour: [f32; 3],
+    buffers: Option<Arc<Vec<(wgpu::Buffer, u32)>>>,
+    tree: Option<Bvh>,
+    stats: Option<(usize, usize, f64)>,
+    thickness: Vec<f32>,
+    grid: bool,
+    wire: bool,
+    browser: bool,
+    stroke: bool,
+    edited: bool,
+    closing: bool,
+    allow_close: bool,
+    overhang: bool,
+    dialog: Option<Dialog>,
+    message: String,
+    job: Option<Pending>,
+    gizmo: Option<usize>,
+    preview: Option<Mesh>,
+    last: Option<Pos2>,
+    hover_hit: Option<Vec3>,
+    recovery: Option<recovery::Recovery>,
+    diagnostics: String,
+    help: bool,
+}
+impl Editor {
+    fn new(gpu: Arc<Gpu>) -> Self {
+        Self {
+            gpu,
+            cam: Camera {
+                at: Vec3::Z * 44.,
+                yaw: 0.52,
+                tilt: 0.37,
+                span: 130.,
+                ortho: false,
+            },
+            parts: vec![Part::new("Twist vase", Mesh::vase())],
+            index: 0,
+            tool: "",
+            s: Settings {
+                size: 40.,
+                brush: "Inflate",
+                radius: 8.,
+                strength: 0.5,
+                adaptive: true,
+                shift: Vec3::ZERO,
+                rot: Vec3::ZERO,
+                scale: 1.,
+                axis: 2,
+                plane: 0.,
+                wall: 2.,
+                res: 64.,
+                ratio: 0.5,
+                angle: 45.,
+                gap: 8.,
+                post: 1.,
+                depth: 8.,
+                other: 0,
+            },
+            history: vec![],
+            future: vec![],
+            selected: HashSet::new(),
+            colour: [0.94, 0.87, 0.74],
+            buffers: None,
+            tree: None,
+            stats: None,
+            thickness: vec![],
+            grid: true,
+            wire: false,
+            browser: true,
+            stroke: false,
+            edited: false,
+            closing: false,
+            allow_close: false,
+            overhang: true,
+            dialog: None,
+            message: String::new(),
+            job: None,
+            gizmo: None,
+            preview: None,
+            last: None,
+            hover_hit: None,
+            recovery: None,
+            diagnostics: String::new(),
+            help: false,
+        }
+    }
+    fn record(&mut self) {
+        self.history
+            .push(history::Entry::Scene(self.parts.clone(), self.index));
+        if self.history.len() > 20 {
+            self.history.remove(0);
+        }
+        self.future.clear();
+        self.mark_changed();
+    }
+    fn mark_changed(&mut self) {
+        self.edited = true;
+        if let Some(r) = &mut self.recovery {
+            r.dirty = true
+        }
+    }
+    fn saved(&mut self) {
+        self.edited = false;
+        if let Some(r) = &mut self.recovery {
+            r.clear()
+        }
+    }
+    fn reset(&mut self) {
+        self.index = self.index.min(self.parts.len().saturating_sub(1));
+        self.selected.clear();
+        self.invalidate();
+        self.preview = None;
+        self.gizmo = None;
+        self.s.reset();
+        self.s.other = usize::from(self.index == 0 && self.parts.len() > 1);
+        self.message.clear()
+    }
+    fn invalidate(&mut self) {
+        self.buffers = None;
+        self.stats = None;
+        self.tree = None;
+        self.thickness.clear();
+        self.hover_hit = None
+    }
+    fn undo(&mut self, redo: bool) {
+        let (a, b) = if redo {
+            (&mut self.future, &mut self.history)
+        } else {
+            (&mut self.history, &mut self.future)
+        };
+        if let Some(delta) = a.pop() {
+            b.push(delta.swap(&mut self.parts, &mut self.index));
+            self.reset();
+            self.tool = "";
+            self.mark_changed()
+        }
+    }
+    fn fit(&mut self) {
+        let (l, h) = bounds(
+            self.parts
+                .iter()
+                .filter(|p| p.visible)
+                .flat_map(|p| p.mesh.p.iter().copied()),
+        );
+        if l.is_finite() {
+            self.cam.at = (l + h) * 0.5;
+            self.cam.span = ((h - l).length() * 1.28).max(0.01)
+        }
+    }
+    fn choose(&mut self, t: &'static str) {
+        if t == "Import" || t == "Export" {
+            self.dialog(t);
+            return;
+        }
+        let old = self.tool;
+        self.reset();
+        self.tool = if old == t { "" } else { t };
+        if self.tool == "Edit" {
+            if let Some(p) = self.parts.get(self.index) {
+                self.s.plane = p.mesh.center()[self.s.axis]
+            }
+        }
+    }
+    fn dialog(&mut self, action: &'static str) {
+        self.dialog = Some(Dialog {
+            action,
+            dir: std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default(),
+            file: match action {
+                "Import" => "",
+                "Save project" => "scene.mb3",
+                "Export visible" => "scene.stl",
+                _ => "model.stl",
+            }
+            .into(),
+            confirm: false,
+        })
+    }
+    fn file(&mut self, action: &str, path: PathBuf) -> Result<()> {
+        if action == "Import" {
+            let parts = std::panic::catch_unwind(|| files::load(&path))
+                .map_err(|_| "The file parser rejected this mesh")??;
+            let project = files::ext(&path) == "mb3";
+            self.record();
+            if project {
+                self.parts = parts;
+                self.saved()
+            } else {
+                self.parts.extend(parts)
+            }
+            self.index = self.parts.len().saturating_sub(1);
+            self.tool = "";
+            self.reset();
+            self.fit()
+        } else if action == "Save project" {
+            if files::ext(&path) != "mb3" {
+                return Err("Use .mb3 for projects".into());
+            }
+            files::save(&path, &self.parts)?;
+            self.saved()
+        } else if action == "Export visible" {
+            files::save(
+                &path,
+                &self
+                    .parts
+                    .iter()
+                    .filter(|p| p.visible)
+                    .cloned()
+                    .collect::<Scene>(),
+            )?
+        } else {
+            files::save(
+                &path,
+                std::slice::from_ref(self.parts.get(self.index).ok_or("No active object")?),
+            )?
+        }
+        self.message = format!("{action}   •   {}", path.display());
+        Ok(())
+    }
+    fn add(&mut self, p: Part) {
+        self.record();
+        self.parts.push(p);
+        self.index = self.parts.len() - 1;
+        self.reset();
+        self.fit()
+    }
+    fn remove(&mut self, faces: bool) {
+        if self.parts.is_empty() {
+            return;
+        }
+        if faces && !self.selected.is_empty() {
+            let m = self.parts[self.index].mesh.subset(&self.selected, false);
+            if m.f.is_empty() {
+                self.message = "Use Object Browser to delete the entire object".into();
+                return;
+            }
+            self.record();
+            self.parts[self.index].mesh = Arc::new(m)
+        } else {
+            self.record();
+            self.parts.remove(self.index);
+        }
+        self.reset()
+    }
+    fn duplicate(&mut self) {
+        if let Some(obj) = self.parts.get(self.index) {
+            let mut p = obj.clone();
+            let (l, h) = p.mesh.bounds();
+            p.name.push_str(" copy");
+            Arc::make_mut(&mut p.mesh)
+                .transform(Mat4::from_translation(Vec3::X * (h.x - l.x + 4.)));
+            self.add(p)
+        }
+    }
+    fn preview(&mut self) {
+        if let Some(p) = self.parts.get(self.index) {
+            let mut m = (*p.mesh).clone();
+            m.transform(self.s.matrix(m.center()));
+            self.preview = Some(m);
+            self.buffers = None
+        }
+    }
+    fn apply(&mut self) {
+        if let Some(m) = self.preview.take() {
+            self.record();
+            self.parts[self.index].mesh = Arc::new(m);
+            self.reset()
+        }
+    }
+    fn start(&mut self, name: &'static str) {
+        if self.job.is_some() || self.parts.is_empty() {
+            return;
+        }
+        self.apply();
+        let mut parts = self.parts.clone();
+        let i = self.index;
+        let s = self.s.clone();
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        self.job = Some(Pending {
+            progress: progress.clone(),
+            total: parts[i].mesh.f.len(),
+            rx,
+            cancel: cancel.clone(),
+            name: name.into(),
+        });
+        std::thread::spawn(move || {
+            let work = || -> Result<JobResult> {
+                let m = &parts[i].mesh;
+                if name == "Thickness" {
+                    return Ok(JobResult::Thickness(m.measure(&progress, &cancel)));
+                }
+                let mut out = (**m).clone();
+                let mut j = i;
+                match name {
+                    "Union" | "Subtract" | "Intersect" | "Append" => {
+                        if i == s.other || s.other >= parts.len() {
+                            return Err("Choose a second object".into());
+                        }
+                        let other = &parts[s.other].mesh;
+                        if name == "Append" {
+                            out.append(other)
+                        } else {
+                            let (a, b) = (m.manifold()?, other.manifold()?);
+                            out = Mesh::from(match name {
+                                "Union" => a.union(&b),
+                                "Subtract" => a.difference(&b),
+                                _ => a.intersection(&b),
+                            })
+                        }
+                        parts.remove(s.other);
+                        if s.other < i {
+                            j -= 1
+                        }
+                    }
+                    "Plane cut" => {
+                        out = Mesh::from(m.manifold()?.trim_by_plane(
+                            [Vec3::X, Vec3::Y, Vec3::Z][s.axis].as_dvec3().to_array(),
+                            s.plane as f64,
+                        ))
+                    }
+                    "Mirror" => {
+                        let mut scale = Vec3::ONE;
+                        scale[s.axis] = -1.;
+                        out.transform(
+                            Mat4::from_translation(m.center())
+                                * Mat4::from_scale(scale)
+                                * Mat4::from_translation(-m.center()),
+                        )
+                    }
+                    "Subdivide" => {
+                        if m.f.len() > 1_000_000 {
+                            return Err("Reduce below one million faces first".into());
+                        }
+                        out.refine(None)
+                    }
+                    "Reduce" => out.reduce(s.ratio)?,
+                    "Smooth" => out.smooth(),
+                    "Flip normals" => out.flip(),
+                    "Repair" => out.repair(),
+                    "Largest shell" => {
+                        out = Mesh::from(
+                            m.manifold()?
+                                .decompose()
+                                .into_iter()
+                                .max_by(|a, b| a.volume().abs().total_cmp(&b.volume().abs()))
+                                .ok_or("No shells")?,
+                        )
+                    }
+                    "Hollow" | "Make solid" => {
+                        out =
+                            m.offset(if name == "Hollow" { s.wall } else { 0. }, s.res, &cancel)?
+                    }
+                    "Drain hole" => {
+                        let c = m.center();
+                        let z = m.bounds().0.z;
+                        let bore = Solid::cylinder(
+                            s.depth as f64 + 1.,
+                            s.post as f64,
+                            s.post as f64,
+                            48,
+                            false,
+                        )
+                        .translate(c.x as f64, c.y as f64, z as f64 - 1.);
+                        out = Mesh::from(m.manifold()?.difference(&bore))
+                    }
+                    "Drop to bed" => {
+                        out.transform(Mat4::from_translation(-Vec3::Z * m.bounds().0.z))
+                    }
+                    "Minimise height" => out.orient(),
+                    "Arrange" => {
+                        arrange(&mut parts, s.gap)?;
+                        return Ok(JobResult::Scene(parts, i));
+                    }
+                    "Supports" => {
+                        let posts = m.supports(s.gap, s.post, s.angle)?;
+                        parts.push(Part::new("Support posts", posts));
+                        let idx = parts.len() - 1;
+                        return Ok(JobResult::Scene(parts, idx));
+                    }
+                    _ => return Err("Unknown operation".into()),
+                }
+                out.check()?;
+                parts[j].mesh = Arc::new(out);
+                Ok(JobResult::Scene(parts, j))
+            };
+            let _ = tx.send(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .unwrap_or_else(|_| Err("Geometry operation failed".into())),
+            );
+        });
+    }
+    fn poll(&mut self, ctx: &Context) {
+        if let Some(job) = &self.job {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            let name = job.name.clone();
+            match job.rx.try_recv() {
+                Ok(result) => {
+                    self.job = None;
+                    match result {
+                        Ok(JobResult::Scene(parts, i)) => {
+                            self.record();
+                            self.parts = parts;
+                            self.index = i;
+                            self.reset();
+                            if name == "Arrange" {
+                                self.fit()
+                            }
+                            self.message = format!("{name} complete")
+                        }
+                        Ok(JobResult::Thickness(t)) => {
+                            self.thickness = t;
+                            self.overhang = false;
+                            self.buffers = None
+                        }
+                        Err(e) => self.message = e,
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.job = None;
+                    self.message = "Background worker stopped".into()
+                }
+                _ => {}
+            }
+        }
+    }
+}
+impl eframe::App for Editor {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.ui(ctx)
+    }
+}
+fn main() -> eframe::Result<()> {
+    recovery::install_log();
+    let paths: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if paths.first().is_some_and(|v| v.as_os_str() == "--render") {
+        if paths.len() < 2 {
+            eprintln!("Usage: meshbench-rs --render image.png [tool]");
+            std::process::exit(2)
+        }
+        capture::run(&paths[1..]);
+        return Ok(());
+    }
+    eframe::run_native(
+        "MeshBench",
+        eframe::NativeOptions {
+            renderer: eframe::Renderer::Wgpu,
+            depth_buffer: 32,
+            viewport: ViewportBuilder::default()
+                .with_inner_size([1320., 840.])
+                .with_min_inner_size([960., 680.]),
+            ..Default::default()
+        },
+        Box::new(move |cc| {
+            let rs = cc.wgpu_render_state.as_ref().unwrap();
+            let mut app = Editor::new(Gpu::new(&rs.device, rs.target_format));
+            let info = rs.adapter.get_info();
+            app.diagnostics = format!(
+                "{}  •  {:?}  •  {:?}\n{} {}  •  PCI vendor {:04x}",
+                info.name,
+                info.backend,
+                info.device_type,
+                info.driver,
+                info.driver_info,
+                info.vendor
+            );
+            match recovery::state_dir()
+                .ok_or("No local state folder".to_string())
+                .and_then(recovery::Recovery::open)
+            {
+                Ok(r) => app.recovery = Some(r),
+                Err(e) => app.message = format!("Autosave disabled. {e}"),
+            }
+
+            if !paths.is_empty() {
+                app.parts.clear();
+                for path in paths {
+                    if let Err(e) = app.file("Import", path) {
+                        app.message = e
+                    }
+                }
+            }
+            Ok(Box::new(app))
+        }),
+    )
+}
+#[cfg(test)]
+mod tests;

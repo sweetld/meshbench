@@ -1,0 +1,6 @@
+/target/
+/dist/
+*.mb3
+*.AppImage
+*.deb
+.idea/

@@ -1,0 +1,1147 @@
+use super::*;
+use eg::epaint::Vertex;
+const AX: [Color32; 3] = [
+    Color32::from_rgb(206, 66, 50),
+    Color32::from_rgb(51, 149, 93),
+    BLUE,
+];
+fn icon(p: &Painter, c: Pos2, k: usize, col: Color32) {
+    let line = |v: &[(i8, i8)]| {
+        p.add(Shape::line(
+            v.iter()
+                .map(|&(x, y)| c + vec2(x as f32, y as f32))
+                .collect(),
+            Stroke::new(1.65, col),
+        ));
+    };
+    match k {
+        0 | 7 => {
+            let s = if k == 0 { 1 } else { -1 };
+            line(&[(0, -12 * s), (0, 5 * s)]);
+            line(&[(-6, -s), (0, 5 * s), (6, -s)]);
+            line(&[(-11, 4), (-11, 11), (11, 11), (11, 4)])
+        }
+        1 => {
+            line(&[
+                (0, -12),
+                (11, -6),
+                (11, 6),
+                (0, 12),
+                (-11, 6),
+                (-11, -6),
+                (0, -12),
+            ]);
+            line(&[(-11, -6), (0, 0), (11, -6)]);
+            line(&[(0, 0), (0, 12)])
+        }
+        2 => line(&[
+            (-8, -11),
+            (10, 2),
+            (3, 3),
+            (7, 10),
+            (3, 12),
+            (-2, 5),
+            (-7, 10),
+            (-8, -11),
+        ]),
+        3 => line(&[
+            (-5, 2),
+            (8, -12),
+            (11, -9),
+            (-1, 6),
+            (-5, 2),
+            (-9, 4),
+            (-12, 11),
+            (-5, 10),
+            (-1, 6),
+        ]),
+        4 => {
+            line(&[
+                (-10, 5),
+                (6, -11),
+                (11, -6),
+                (-5, 10),
+                (-11, 11),
+                (-10, 5),
+                (-5, 10),
+            ]);
+            line(&[(2, -7), (7, -2)])
+        }
+        5 => {
+            line(&[(-12, 9), (0, -11), (12, 9), (-12, 9)]);
+            line(&[(0, -4), (0, 2)]);
+            p.circle_filled(c + vec2(0., 5.), 1.25, col);
+        }
+        6 => {
+            p.circle_stroke(c, 10., (1.6, col));
+            for i in -4..5 {
+                let y = i as f32 * 2.;
+                p.line_segment(
+                    [c + vec2(0., y), c + vec2((95. - y * y).sqrt(), y)],
+                    (1.4, col),
+                );
+            }
+        }
+        _ => line(&[
+            (-7, -4),
+            (-7, -11),
+            (7, -11),
+            (7, -4),
+            (-11, -4),
+            (-11, 6),
+            (-7, 6),
+            (-7, 1),
+            (7, 1),
+            (7, 11),
+            (-7, 11),
+            (-7, 6),
+            (11, 6),
+            (11, -4),
+            (7, -4),
+        ]),
+    }
+}
+fn gradient(p: &Painter, r: Rect) {
+    let mut m = eg::Mesh::default();
+    for (pos, color) in [
+        (r.left_top(), [159, 175, 190]),
+        (r.right_top(), [159, 175, 190]),
+        (r.right_bottom(), [244, 246, 248]),
+        (r.left_bottom(), [244, 246, 248]),
+    ] {
+        m.vertices.push(Vertex {
+            pos,
+            uv: epaint::WHITE_UV,
+            color: Color32::from_rgb(color[0], color[1], color[2]),
+        })
+    }
+    m.indices = vec![0, 1, 2, 0, 2, 3];
+    p.add(Shape::mesh(m));
+}
+fn section(ui: &mut Ui, s: &str) {
+    ui.add_space(5.);
+    ui.label(RichText::new(s).strong().color(BLUE));
+    ui.separator();
+}
+fn button(ui: &mut Ui, s: &str) -> bool {
+    ui.add_sized([ui.available_width(), 28.], Button::new(s))
+        .clicked()
+}
+fn number(ui: &mut Ui, s: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>) -> bool {
+    ui.horizontal(|ui| {
+        ui.add_sized([103., 21.], Label::new(s));
+        ui.add_sized(
+            [82., 22.],
+            DragValue::new(v).speed(0.1).range(range).max_decimals(3),
+        )
+        .changed()
+    })
+    .inner
+}
+impl Editor {
+    pub fn ui(&mut self, ctx: &Context) {
+        if ctx.cumulative_pass_nr() == 0 {
+            let mut st = Style::default();
+            st.visuals = Visuals::light();
+            st.visuals.override_text_color = Some(INK);
+            st.visuals.widgets.inactive.weak_bg_fill = Color32::WHITE;
+            st.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(206, 231, 246);
+            st.visuals.selection.bg_fill = Color32::from_rgb(173, 216, 240);
+            st.spacing.item_spacing = vec2(6., 5.);
+            st.spacing.button_padding = vec2(9., 5.);
+            ctx.set_style(st)
+        }
+        self.poll(ctx);
+        if let Some(r) = &mut self.recovery {
+            if !self.stroke {
+                if let Err(e) = r.tick(&self.parts, ctx) {
+                    self.message = format!("Autosave failed. {e}")
+                }
+            }
+        }
+        if self.stroke && !ctx.input(|i| i.pointer.primary_down()) {
+            if let Some(entry) = self.history.last_mut() {
+                entry.compact(&self.parts, self.index)
+            }
+            self.stroke = false;
+        }
+
+        if ctx.input(|i| i.viewport().close_requested()) && self.edited && !self.allow_close {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.closing = true
+        }
+        let free = !self.recovery.as_ref().is_some_and(|r| r.offer.is_some())
+            && self.job.is_none()
+            && self.dialog.is_none()
+            && !self.closing
+            && !self.help;
+        if free && !ctx.wants_keyboard_input() {
+            for f in ctx.input(|i| i.raw.dropped_files.clone()) {
+                if let Some(p) = f.path {
+                    if let Err(e) = self.file("Import", p) {
+                        self.message = e
+                    }
+                }
+            }
+            ctx.input(|i| {
+                if i.modifiers.command {
+                    if i.key_pressed(Key::A) && !self.parts.is_empty() {
+                        self.choose("");
+                        self.choose("Select");
+                        self.selected = (0..self.parts[self.index].mesh.f.len()).collect();
+                        self.buffers = None;
+                    }
+                    if i.key_pressed(Key::I) && self.tool == "Select" && !self.parts.is_empty() {
+                        self.selected = (0..self.parts[self.index].mesh.f.len())
+                            .filter(|n| !self.selected.contains(n))
+                            .collect();
+                        self.buffers = None
+                    }
+                    if i.key_pressed(Key::Z) {
+                        self.undo(i.modifiers.shift)
+                    }
+                    if i.key_pressed(Key::Y) {
+                        self.undo(true)
+                    }
+                    if i.key_pressed(Key::D) {
+                        self.duplicate()
+                    }
+                    if i.key_pressed(Key::S) {
+                        self.dialog("Save project")
+                    }
+                    if i.key_pressed(Key::O) {
+                        self.dialog("Import")
+                    }
+                    if i.key_pressed(Key::E) {
+                        self.dialog("Export")
+                    }
+                } else {
+                    if i.key_pressed(Key::S) {
+                        self.choose("Select")
+                    }
+                    if i.key_pressed(Key::T) {
+                        self.choose("Edit")
+                    }
+                    if i.key_pressed(Key::Enter) && self.preview.is_some() {
+                        self.apply()
+                    }
+                    if i.key_pressed(Key::F) {
+                        self.fit()
+                    }
+                    if i.key_pressed(Key::W) {
+                        self.wire = !self.wire
+                    }
+                    if i.key_pressed(Key::O) {
+                        self.cam.ortho = !self.cam.ortho
+                    }
+                    if i.key_pressed(Key::G) {
+                        self.grid = !self.grid
+                    }
+                    if i.key_pressed(Key::B) {
+                        self.browser = !self.browser
+                    }
+                    if i.key_pressed(Key::Delete) {
+                        self.remove(true)
+                    }
+                    if i.key_pressed(Key::Escape) {
+                        self.choose("")
+                    }
+                    if i.key_pressed(Key::F1) {
+                        self.help = true
+                    }
+                }
+            })
+        }
+        TopBottomPanel::top("main")
+            .frame(
+                Frame::new()
+                    .fill(Color32::WHITE)
+                    .inner_margin(Margin::symmetric(12, 6)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("MeshBench").size(17.).strong().color(INK));
+                    ui.separator();
+                    ui.menu_button("File", |ui| {
+                        if ui.button("New scene").clicked() {
+                            self.record();
+                            self.parts.clear();
+                            self.reset();
+                            ui.close_menu()
+                        }
+                        for n in ["Import", "Save project", "Export", "Export visible"] {
+                            if ui.button(n).clicked() {
+                                self.dialog(n);
+                                ui.close_menu()
+                            }
+                        }
+                        if ui.button("Quit").clicked() {
+                            ctx.send_viewport_cmd(ViewportCommand::Close);
+                            ui.close_menu()
+                        }
+                    });
+                    ui.menu_button("Edit", |ui| {
+                        for n in ["Undo", "Redo", "Duplicate", "Delete"] {
+                            if ui.button(n).clicked() {
+                                match n {
+                                    "Undo" => self.undo(false),
+                                    "Redo" => self.undo(true),
+                                    "Duplicate" => self.duplicate(),
+                                    _ => self.remove(true),
+                                }
+                                ui.close_menu()
+                            }
+                        }
+                    });
+                    ui.menu_button("View", |ui| {
+                        ui.checkbox(&mut self.grid, "Show bed");
+                        ui.checkbox(&mut self.wire, "Wireframe");
+                        ui.checkbox(&mut self.browser, "Object Browser");
+                        ui.checkbox(&mut self.cam.ortho, "Orthographic");
+                    });
+                    if ui.button("Help").clicked() {
+                        self.help = true
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            !self.history.is_empty(),
+                            Button::new("⟲  Undo").frame(false),
+                        )
+                        .clicked()
+                    {
+                        self.undo(false)
+                    }
+                    if ui
+                        .add_enabled(!self.future.is_empty(), Button::new("⟳  Redo").frame(false))
+                        .clicked()
+                    {
+                        self.undo(true)
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                Button::new(RichText::new("Save project").color(Color32::WHITE))
+                                    .fill(BLUE),
+                            )
+                            .clicked()
+                        {
+                            self.dialog("Save project")
+                        }
+                        if ui.button("Fit view").clicked() {
+                            self.fit()
+                        }
+                        ui.toggle_value(&mut self.wire, "Wireframe");
+                        ui.toggle_value(&mut self.grid, "Grid");
+                    });
+                });
+            });
+        TopBottomPanel::bottom("info").frame(Frame::new().fill(INK).inner_margin(Margin::symmetric(12,7))).show(ctx,|ui|{
+ ui.visuals_mut().override_text_color=Some(Color32::WHITE);
+ ui.horizontal(|ui|{if let Some(obj)=self.parts.get(self.index){let m=self.preview.as_ref().unwrap_or(&obj.mesh);let(l,h)=m.bounds();let d=h-l;
+ ui.label(format!("{:.2} × {:.2} × {:.2} mm    |    {} vertices    |    {} triangles    |    {} selected",d.x,d.y,d.z,m.p.len(),m.f.len(),self.selected.len()));}
+ ui.with_layout(Layout::right_to_left(Align::Center),|ui|{ui.label("Right drag  Orbit     •     Middle drag  Pan     •     Wheel  Zoom");});});});
+        SidePanel::left("rail")
+            .exact_width(76.)
+            .resizable(false)
+            .frame(Frame::new().fill(INK))
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                let h = (ui.available_height() / 9.).min(73.);
+                for (k, &tool) in TOOLS.iter().enumerate() {
+                    let (r, response) = ui.allocate_exact_size(vec2(76., h), Sense::click());
+                    let p = ui.painter();
+                    let active = self.tool == tool;
+                    if active || response.hovered() {
+                        p.rect_filled(
+                            r,
+                            0,
+                            if active {
+                                BLUE
+                            } else {
+                                Color32::from_rgb(65, 84, 99)
+                            },
+                        );
+                    }
+                    let col = Color32::from_rgb(239, 245, 251);
+                    icon(p, r.center() - vec2(0., 9.), k, col);
+                    p.text(
+                        r.center() + vec2(0., 15.),
+                        Align2::CENTER_CENTER,
+                        tool,
+                        FontId::proportional(13.),
+                        col,
+                    );
+                    if response.clicked() {
+                        self.choose(tool)
+                    }
+                }
+            });
+        if !self.tool.is_empty() {
+            SidePanel::left("properties")
+                .exact_width(228.)
+                .resizable(false)
+                .frame(Frame::new().fill(PAPER).inner_margin(12))
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.heading(self.tool);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.button("Done").clicked() {
+                                self.apply();
+                                self.choose("")
+                            }
+                        })
+                    });
+                    ui.separator();
+                    ScrollArea::vertical().show(ui, |ui| self.properties(ui));
+                });
+        }
+        CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+            let r = ui.max_rect();
+            let resp = ui.allocate_rect(r, Sense::click_and_drag());
+            let p = ui.painter_at(r);
+            if resp.hovered() || resp.dragged() {
+                if free {
+                    self.interact(ctx, r)
+                }
+            }
+            if !ctx.input(|i| i.pointer.primary_down()) {
+                self.stroke = false;
+                self.gizmo = None;
+                self.last = None
+            }
+            gradient(&p, r);
+            if self.grid {
+                for i in -11..=11 {
+                    for dim in [true, false] {
+                        let xy = |v: f32| {
+                            if dim {
+                                glam::vec3(i as f32 * 10., v, 0.)
+                            } else {
+                                glam::vec3(v, i as f32 * 10., 0.)
+                            }
+                        };
+                        let (a, b) = (xy(-110.), xy(110.));
+                        let mat = self.cam.matrix(r);
+                        if mat.project_point3(a).z > 0.
+                            && mat.project_point3(b).z > 0.
+                            && (mat * a.extend(1.)).w > 0.
+                            && (mat * b.extend(1.)).w > 0.
+                        {
+                            p.line_segment(
+                                [self.cam.screen(r, a), self.cam.screen(r, b)],
+                                (
+                                    if i % 5 == 0 { 1.1 } else { 0.65 },
+                                    Color32::from_black_alpha(if i == 0 { 72 } else { 46 }),
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+            if self.buffers.is_none() {
+                let mut scene = self.parts.clone();
+                if let Some(m) = &self.preview {
+                    scene[self.index].mesh = Arc::new(m.clone())
+                }
+                self.buffers = Some(Arc::new(self.gpu.upload(
+                    &scene,
+                    self.index,
+                    &self.selected,
+                    self.colour,
+                    (self.tool == "Analysis" && self.overhang).then_some(self.s.angle),
+                    &self.thickness,
+                    self.s.wall,
+                )))
+            }
+            p.add(egui_wgpu::Callback::new_paint_callback(
+                r,
+                Draw {
+                    gpu: self.gpu.clone(),
+                    buffers: self.buffers.clone().unwrap(),
+                    cam: self.cam,
+                    rect: r,
+                    wire: self.wire,
+                },
+            ));
+            self.overlay(ctx, r, &p);
+        });
+        self.modals(ctx);
+    }
+    fn overlay(&mut self, ctx: &Context, r: Rect, p: &Painter) {
+        let origin = r.left_bottom() + vec2(55., -51.);
+        for (i, v) in [Vec3::X, Vec3::Y, Vec3::Z].into_iter().enumerate() {
+            let d = (self.cam.screen(r, self.cam.at + v * self.cam.span * 0.02) - r.center())
+                .normalized();
+            p.arrow(origin, d * 26., (2., AX[i]));
+            p.text(
+                origin + d * 36.,
+                Align2::CENTER_CENTER,
+                ["X", "Y", "Z"][i],
+                FontId::proportional(13.),
+                AX[i],
+            );
+        }
+        if self.tool == "Edit" && !self.parts.is_empty() {
+            for (i, (a, b)) in self.handles(r).iter().enumerate() {
+                p.arrow(*a, *b - *a, (3., AX[i]));
+                p.circle_filled(*b, 6., AX[i]);
+                p.text(
+                    *b + vec2(9., -9.),
+                    Align2::CENTER_CENTER,
+                    ["X", "Y", "Z"][i],
+                    FontId::proportional(15.),
+                    AX[i],
+                );
+            }
+        }
+        if self.tool == "Sculpt" || self.tool == "Select" {
+            if let Some(pt) = self.hover_hit {
+                let c = self.cam.screen(r, pt);
+                let radius = self.s.radius * r.height() / self.cam.span;
+                p.circle_stroke(c, radius, (1.6, BLUE));
+                p.circle_stroke(c, radius + 1.8, (1., Color32::WHITE));
+            }
+        }
+        if self.parts.is_empty() {
+            p.text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                "Drop a mesh here or choose Meshmix to add a shape",
+                FontId::proportional(21.),
+                INK,
+            );
+        }
+        Area::new("camera".into())
+            .fixed_pos(r.right_top() + vec2(-284., 14.))
+            .movable(false)
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(PAPER)
+                    .inner_margin(4)
+                    .corner_radius(4)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            for (n, y, t) in [
+                                ("Front", 0., 0.),
+                                ("Right", 1.5708, 0.),
+                                ("Top", 0., 1.5706),
+                                ("Iso", 0.65, 0.54),
+                            ] {
+                                if ui.button(n).clicked() {
+                                    self.cam.yaw = y;
+                                    self.cam.tilt = t
+                                }
+                            }
+                            ui.toggle_value(&mut self.cam.ortho, "Ortho");
+                        });
+                    });
+            });
+        if self.browser {
+            Area::new("objects".into())
+                .movable(false)
+                .pivot(Align2::RIGHT_BOTTOM)
+                .fixed_pos(r.right_bottom() - vec2(16., 16.))
+                .show(ctx, |ui| {
+                    Frame::new()
+                        .fill(PAPER)
+                        .stroke((1., Color32::from_gray(153)))
+                        .corner_radius(4)
+                        .show(ui, |ui| {
+                            ui.set_width(232.);
+                            Frame::new().fill(INK).inner_margin(8).show(ui, |ui| {
+                                ui.set_width(216.);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Object Browser")
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui.small_button("×").clicked() {
+                                            self.browser = false
+                                        }
+                                    });
+                                });
+                            });
+                            Frame::new().inner_margin(7).show(ui, |ui| {
+                                ScrollArea::vertical()
+                                    .max_height(160.)
+                                    .min_scrolled_height(64.)
+                                    .show(ui, |ui| {
+                                        ui.set_min_height(54.);
+                                        for i in 0..self.parts.len() {
+                                            ui.horizontal(|ui| {
+                                                if ui
+                                                    .checkbox(&mut self.parts[i].visible, "")
+                                                    .on_hover_text("Visible")
+                                                    .changed()
+                                                {
+                                                    self.buffers = None;
+                                                    self.mark_changed()
+                                                }
+                                                if ui
+                                                    .add_sized(
+                                                        [182., 25.],
+                                                        SelectableLabel::new(
+                                                            i == self.index,
+                                                            &self.parts[i].name,
+                                                        ),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.index = i;
+                                                    self.reset()
+                                                }
+                                            });
+                                        }
+                                    });
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    if ui.button("Duplicate").clicked() {
+                                        self.duplicate()
+                                    }
+                                    if ui.button("Delete").clicked() {
+                                        self.remove(false)
+                                    }
+                                    if ui.button("Fit").clicked() {
+                                        self.fit()
+                                    }
+                                });
+                            });
+                        });
+                });
+        }
+        if !self.message.is_empty() {
+            Area::new("notice".into())
+                .fixed_pos(r.left_top() + vec2(12., 12.))
+                .movable(false)
+                .show(ctx, |ui| {
+                    Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.set_max_width(360.);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.small_button("×").clicked() {
+                                self.message.clear()
+                            }
+                            ui.label(&self.message);
+                        });
+                    });
+                });
+        }
+    }
+    fn handles(&self, r: Rect) -> [(Pos2, Pos2); 3] {
+        let c = self.parts[self.index].mesh.center() + self.s.shift;
+        let a = self.cam.screen(r, c);
+        [Vec3::X, Vec3::Y, Vec3::Z].map(|v| {
+            let d = self.cam.screen(r, c + v * self.cam.span * 0.03) - a;
+            (a, a + d.normalized() * 84.)
+        })
+    }
+    fn interact(&mut self, ctx: &Context, r: Rect) {
+        let Some(pos) = ctx.pointer_hover_pos() else {
+            return;
+        };
+        let (delta, zoom, right, middle, left, press, shift, ctrl) = ctx.input(|i| {
+            (
+                i.pointer.delta(),
+                i.smooth_scroll_delta.y,
+                i.pointer.secondary_down(),
+                i.pointer.middle_down(),
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.modifiers.shift,
+                i.modifiers.ctrl,
+            )
+        });
+        self.cam.span = (self.cam.span * (-zoom * 0.003).exp()).clamp(0.01, 1e6);
+        if press && self.tool == "Edit" && !self.parts.is_empty() {
+            self.gizmo = self
+                .handles(r)
+                .iter()
+                .position(|(_, b)| b.distance(pos) < 13.)
+        }
+        if middle || left && ctrl {
+            let x = self.cam.dir().cross(Vec3::Z).normalize();
+            self.cam.at +=
+                (x * delta.x - x.cross(self.cam.dir()) * delta.y) * self.cam.span / r.height();
+            return;
+        }
+        if let Some(i) = self.gizmo {
+            if left && delta != Vec2::ZERO {
+                let (a, b) = self.handles(r)[i];
+                self.s.shift[i] += delta.dot((b - a).normalized()) * self.cam.span / r.height();
+                self.preview()
+            }
+            return;
+        }
+        let brush = self.tool == "Sculpt" || self.tool == "Select";
+        if right || left && !brush {
+            self.cam.yaw -= delta.x * 0.008;
+            self.cam.tilt = (self.cam.tilt + delta.y * 0.008).clamp(-1.5706, 1.5706);
+            return;
+        }
+        if !brush || self.parts.is_empty() || !self.parts[self.index].visible {
+            return;
+        }
+        if left && !press && self.last.is_some_and(|last| pos.distance(last) < 2.) {
+            return;
+        }
+        let (o, d) = self.cam.ray(r, pos);
+        let m = &self.parts[self.index].mesh;
+        let tree = self.tree.get_or_insert_with(|| Bvh::build(m));
+        let Some((t, i)) = tree.hit(m, o, d) else {
+            self.hover_hit = None;
+            return;
+        };
+        let pt = o + d * t;
+        self.hover_hit = Some(pt);
+        if !left {
+            return;
+        }
+        self.last = Some(pos);
+        if self.tool == "Select" {
+            for j in 0..m.f.len() {
+                let [a, b, c] = m.tri(j);
+                if j == i || ((a + b + c) / 3.).distance(pt) < self.s.radius {
+                    if shift {
+                        self.selected.remove(&j);
+                    } else {
+                        self.selected.insert(j);
+                    }
+                }
+            }
+            self.buffers = None
+        } else {
+            let n = m.normal(i).normalize_or_zero();
+            let count = m.f.len();
+            if !self.stroke {
+                self.record();
+                self.stroke = true
+            }
+            Arc::make_mut(&mut self.parts[self.index].mesh).sculpt(
+                pt,
+                n,
+                self.s.radius,
+                self.s.strength * if shift { -1. } else { 1. },
+                self.s.brush,
+                self.s.adaptive,
+            );
+            let mut tree = self.tree.take();
+            self.invalidate();
+            let m = &self.parts[self.index].mesh;
+            if count == m.f.len() {
+                if let Some(t) = &mut tree {
+                    t.refit(m)
+                }
+                self.tree = tree
+            }
+            self.hover_hit = Some(pt)
+        }
+    }
+    fn properties(&mut self, ui: &mut Ui) {
+        ui.set_width(200.);
+        macro_rules! ops{($($label:literal),*)=>{$(if button(ui,$label){self.start($label)})*}}
+        if self.tool == "Meshmix" {
+            section(ui, "Add primitive");
+            number(ui, "Size (mm)", &mut self.s.size, 0.1..=10000.);
+            for n in ["Cube", "Sphere", "Cylinder", "Cone", "Twist vase"] {
+                if button(ui, n) {
+                    self.add(Part::new(n, Mesh::primitive(n, self.s.size)))
+                }
+            }
+            return;
+        }
+        if self.parts.is_empty() {
+            ui.label("Import or add a mesh first.");
+            return;
+        }
+        match self.tool {
+            "Select" | "Sculpt" => {
+                if self.tool == "Sculpt" {
+                    section(ui, "Brush");
+                    ui.horizontal_wrapped(|ui| {
+                        for b in ["Inflate", "Draw", "Smooth", "Flatten"] {
+                            ui.selectable_value(&mut self.s.brush, b, b);
+                        }
+                    });
+                }
+                section(ui, "Size and falloff");
+                ui.add(
+                    Slider::new(&mut self.s.radius, 0.05..=150.)
+                        .logarithmic(true)
+                        .text("mm"),
+                );
+                if self.tool == "Select" {
+                    ui.label(format!("{} faces selected", self.selected.len()));
+                    let n = self.parts[self.index].mesh.f.len();
+                    if button(ui, "Select all") {
+                        self.selected = (0..n).collect();
+                        self.buffers = None
+                    }
+                    if button(ui, "Invert selection") {
+                        self.selected = (0..n).filter(|j| !self.selected.contains(j)).collect();
+                        self.buffers = None
+                    }
+                    if button(ui, "Clear") {
+                        self.selected.clear();
+                        self.buffers = None
+                    }
+                    if button(ui, "Extract copy") && !self.selected.is_empty() {
+                        self.add(Part::new(
+                            "Extract",
+                            self.parts[self.index].mesh.subset(&self.selected, true),
+                        ))
+                    }
+                    if button(ui, "Delete selected") && !self.selected.is_empty() {
+                        self.remove(true)
+                    }
+                } else {
+                    ui.label("Strength");
+                    ui.add(Slider::new(&mut self.s.strength, 0.01..=1.));
+                    ui.checkbox(&mut self.s.adaptive, "Local subdivision");
+                }
+                ui.separator();
+                ui.label("Drag to paint. Hold Shift to reverse. Right drag rotates the view.");
+            }
+            "Edit" => {
+                section(ui, "Transform");
+                let mut changed = false;
+                for i in 0..3 {
+                    changed |= number(
+                        ui,
+                        ["Move X", "Move Y", "Move Z"][i],
+                        &mut self.s.shift[i],
+                        -1e5..=1e5,
+                    )
+                }
+                for i in 0..3 {
+                    changed |= number(
+                        ui,
+                        ["Rotate X°", "Rotate Y°", "Rotate Z°"][i],
+                        &mut self.s.rot[i],
+                        -360.0..=360.,
+                    )
+                }
+                changed |= number(ui, "Scale", &mut self.s.scale, 0.001..=1000.);
+                if changed {
+                    self.preview()
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Apply").clicked() {
+                        self.apply()
+                    }
+                    if ui.button("Reset").clicked() {
+                        self.s.reset();
+                        self.preview = None;
+                        self.buffers = None
+                    }
+                });
+                section(ui, "Plane and mirror");
+                ui.horizontal(|ui| {
+                    for (i, n) in ["X", "Y", "Z"].iter().enumerate() {
+                        if ui.selectable_value(&mut self.s.axis, i, *n).changed() {
+                            self.s.plane = self.parts[self.index].mesh.center()[i]
+                        }
+                    }
+                });
+                number(ui, "Cut position", &mut self.s.plane, -1e5..=1e5);
+                ops!("Plane cut", "Mirror");
+                if self.parts.len() > 1 {
+                    section(ui, "Combine with");
+                    ComboBox::from_id_salt("other")
+                        .selected_text(&self.parts[self.s.other].name)
+                        .show_ui(ui, |ui| {
+                            for (i, p) in self.parts.iter().enumerate() {
+                                if i != self.index {
+                                    ui.selectable_value(&mut self.s.other, i, &p.name);
+                                }
+                            }
+                        });
+                    ops!("Union", "Subtract", "Intersect", "Append");
+                }
+                section(ui, "Surface");
+                ui.add(Slider::new(&mut self.s.ratio, 0.01..=0.99).text("Keep"));
+                ops!(
+                    "Reduce",
+                    "Subdivide",
+                    "Smooth",
+                    "Repair",
+                    "Flip normals",
+                    "Largest shell"
+                );
+                section(ui, "Solid and shell");
+                number(ui, "Resolution", &mut self.s.res, 16.0..=192.);
+                number(ui, "Wall (mm)", &mut self.s.wall, 0.01..=100.);
+                ops!("Make solid", "Hollow");
+                number(ui, "Hole radius", &mut self.s.post, 0.05..=100.);
+                number(ui, "Hole depth", &mut self.s.depth, 0.01..=1e4);
+                ops!("Drain hole");
+            }
+            "Analysis" => {
+                let m = &self.parts[self.index].mesh;
+                let &(open, non, volume) = &*self.stats.get_or_insert_with(|| {
+                    let e = m.edges();
+                    (
+                        e.values().filter(|v| v.0 == 1).count(),
+                        e.values().filter(|v| v.0 > 2).count(),
+                        m.volume(),
+                    )
+                });
+                section(ui, "Inspector");
+                ui.label(format!("Boundary edges    {open}"));
+                ui.label(format!("Non-manifold edges    {non}"));
+                if open + non == 0 {
+                    ui.label(format!("Signed volume    {:.2} cm³", volume / 1000.));
+                }
+                ops!("Repair");
+                section(ui, "Overhangs");
+                if ui
+                    .checkbox(&mut self.overhang, "Highlight in red")
+                    .changed()
+                {
+                    self.thickness.clear();
+                    self.buffers = None
+                }
+                if ui
+                    .add(Slider::new(&mut self.s.angle, 0.0..=90.).text("°"))
+                    .changed()
+                {
+                    self.buffers = None
+                }
+                section(ui, "Wall thickness");
+                if number(ui, "Limit (mm)", &mut self.s.wall, 0.01..=1e3) {
+                    self.buffers = None
+                }
+                ops!("Thickness");
+                if !self.thickness.is_empty() {
+                    ui.label(format!(
+                        "{} faces below limit",
+                        self.thickness.iter().filter(|&&t| t < self.s.wall).count()
+                    ));
+                }
+                ui.label("Samples one inward ray per face. Thin areas are marked in red.");
+            }
+            "Shaders" => {
+                section(ui, "Surface colour");
+                for (name, c) in [
+                    ("Ivory", [0.94, 0.87, 0.74]),
+                    ("Porcelain", [0.93, 0.96, 1.]),
+                    ("Clay", [0.91, 0.54, 0.34]),
+                    ("Graphite", [0.33, 0.39, 0.46]),
+                    ("Glacier", [0.38, 0.76, 0.90]),
+                    ("Sage", [0.58, 0.78, 0.65]),
+                ] {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(22., 22.), Sense::hover());
+                        ui.painter().circle_filled(
+                            r.center(),
+                            10.,
+                            Color32::from_rgb(
+                                (c[0] * 255.) as u8,
+                                (c[1] * 255.) as u8,
+                                (c[2] * 255.) as u8,
+                            ),
+                        );
+                        if ui.selectable_label(self.colour == c, name).clicked() {
+                            self.colour = c;
+                            self.buffers = None
+                        }
+                    });
+                }
+                ui.checkbox(&mut self.wire, "Wireframe");
+            }
+            "Print" => {
+                section(ui, "Build plate");
+                ui.label("220 × 220 mm");
+                ops!("Drop to bed", "Minimise height");
+                number(ui, "Spacing", &mut self.s.gap, 0.5..=100.);
+                ops!("Arrange");
+                section(ui, "Vertical supports");
+                number(ui, "Post radius", &mut self.s.post, 0.1..=50.);
+                number(ui, "Angle", &mut self.s.angle, 1.0..=90.);
+                ops!("Supports");
+                ui.label(
+                    "Experimental straight posts. Inspect contact and clearances in your slicer.",
+                );
+                if button(ui, "Export visible") {
+                    self.dialog("Export visible")
+                }
+            }
+            _ => {}
+        }
+    }
+    fn modals(&mut self, ctx: &Context) {
+        if let Some(job) = &self.job {
+            let mut stop = false;
+            Modal::new("work".into()).show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(format!("{} in progress", job.name));
+                });
+                if job.name == "Thickness" {
+                    ui.add(
+                        ProgressBar::new(
+                            job.progress.load(Ordering::Relaxed) as f32 / job.total.max(1) as f32,
+                        )
+                        .show_percentage(),
+                    );
+                }
+                stop = ui.button("Cancel and discard").clicked();
+            });
+            if stop {
+                job.cancel.store(true, Ordering::Relaxed);
+                self.job = None;
+                self.message = "Result discarded".into()
+            }
+        }
+        if let Some(path) = self.recovery.as_ref().and_then(|r| r.offer.clone()) {
+            Modal::new("recover".into()).show(ctx, |ui| {
+                ui.heading("Recover interrupted session?");
+                ui.label("An earlier session left an autosave on this device.");
+                ui.horizontal(|ui| {
+                    if ui.button("Recover").clicked() {
+                        match self.file("Import", path.clone()) {
+                            Ok(()) => {
+                                self.mark_changed();
+                                self.recovery.as_mut().unwrap().recovered = Some(path.clone());
+                                self.message = "Recovered. Save the project with Ctrl+S.".into();
+                                self.recovery.as_mut().unwrap().offer = None;
+                            }
+                            Err(e) => {
+                                self.message = e;
+                                self.recovery.as_mut().unwrap().offer = None
+                            }
+                        }
+                    }
+                    if ui.button("Later").clicked() {
+                        self.recovery.as_mut().unwrap().offer = None;
+                    }
+                    if ui.button("Delete autosave").clicked() {
+                        if let Err(e) = std::fs::remove_file(&path) {
+                            self.message = e.to_string()
+                        }
+                        self.recovery.as_mut().unwrap().offer = None;
+                    }
+                });
+            });
+        }
+        if self.closing {
+            Modal::new("quit".into()).show(ctx, |ui| {
+                ui.heading("Close without saving the project?");
+                ui.horizontal(|ui| {
+                    if ui.button("Keep editing").clicked() {
+                        self.closing = false
+                    }
+                    if ui.button("Discard and close").clicked() {
+                        self.saved();
+                        self.allow_close = true;
+                        ctx.send_viewport_cmd(ViewportCommand::Close)
+                    }
+                });
+            });
+        }
+        if self.help {
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.3");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport adds to the scene. Opening an MB3 project replaces it.\nEdit previews transformations. Drag the axis tips, then Apply.\nOther edit commands commit the transform before running.");
+ if ui.button("Close").clicked(){self.help=false}});
+        }
+        if let Some(mut d) = self.dialog.take() {
+            let mut submit = false;
+            let mut cancel = false;
+            Modal::new("files".into()).show(ctx, |ui| {
+                ui.set_width(510.);
+                ui.heading(d.action);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("↑ Parent").clicked() {
+                        d.dir.pop();
+                        d.confirm = false
+                    }
+                    ui.label(d.dir.to_string_lossy());
+                });
+                let mut entries: Vec<_> = std::fs::read_dir(&d.dir)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| {
+                        !e.file_name().to_string_lossy().starts_with('.')
+                            && (e.path().is_dir()
+                                || ["stl", "obj", "off", "ply", "glb", "mb3"]
+                                    .contains(&files::ext(&e.path()).as_str()))
+                    })
+                    .collect();
+                entries.sort_by_cached_key(|e| (!e.path().is_dir(), e.file_name()));
+                ScrollArea::vertical().max_height(275.).show(ui, |ui| {
+                    ui.set_min_height(220.);
+                    for e in entries {
+                        let folder = e.path().is_dir();
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        let res = ui.selectable_label(
+                            name == d.file,
+                            if folder {
+                                format!("▸   {name}/")
+                            } else {
+                                name.clone()
+                            },
+                        );
+                        if res.clicked() || res.double_clicked() {
+                            d.confirm = false;
+                            if folder {
+                                d.dir = e.path();
+                                if d.action == "Import" {
+                                    d.file.clear()
+                                }
+                                break;
+                            } else {
+                                d.file = name;
+                                submit = res.double_clicked() && d.action == "Import"
+                            }
+                        }
+                    }
+                });
+                ui.separator();
+                if ui
+                    .add_sized(
+                        [500., 26.],
+                        TextEdit::singleline(&mut d.file).hint_text("File name or absolute path"),
+                    )
+                    .changed()
+                {
+                    d.confirm = false
+                }
+                ui.label(if d.action == "Save project" {
+                    "MeshBench project (.mb3)"
+                } else {
+                    "STL   •   OBJ   •   PLY   •   OFF   •   GLB   •   MB3"
+                });
+                if d.confirm {
+                    ui.colored_label(Color32::DARK_RED, "File exists. Replace it?");
+                }
+                ui.horizontal(|ui| {
+                    submit |= ui
+                        .button(if d.confirm { "Replace" } else { d.action })
+                        .clicked()
+                        || ctx.input(|i| i.key_pressed(Key::Enter));
+                    cancel =
+                        ui.button("Cancel").clicked() || ctx.input(|i| i.key_pressed(Key::Escape));
+                });
+            });
+            if submit && !d.file.is_empty() {
+                let path = d.dir.join(&d.file);
+                if path.is_dir() {
+                    d.dir = path;
+                    d.file.clear();
+                    d.confirm = false
+                } else if path.exists() && d.action != "Import" && !d.confirm {
+                    d.confirm = true
+                } else {
+                    if let Err(e) = self.file(d.action, path) {
+                        self.message = e
+                    }
+                    return;
+                }
+            }
+            if !cancel {
+                self.dialog = Some(d)
+            }
+        }
+    }
+}

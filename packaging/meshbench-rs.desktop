@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=MeshBench Rust
+Comment=Edit triangle meshes and prepare models for 3D printing
+Exec=meshbench-rs %F
+Icon=meshbench-rs
+Terminal=false
+Type=Application
+Categories=Graphics;3DGraphics;
+StartupWMClass=meshbench-rs

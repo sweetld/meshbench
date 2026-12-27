@@ -1,0 +1,642 @@
+use glam::*;
+use manifold3d::Manifold as Solid;
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
+pub type Result<T> = std::result::Result<T, String>;
+pub type Tri = [u32; 3];
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct Mesh {
+    pub p: Vec<Vec3>,
+    pub f: Vec<Tri>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Part {
+    pub name: String,
+    pub mesh: Arc<Mesh>,
+    pub visible: bool,
+}
+impl Part {
+    pub fn new(name: &str, m: Mesh) -> Self {
+        Self {
+            name: name.into(),
+            mesh: Arc::new(m),
+            visible: true,
+        }
+    }
+}
+pub fn edge(a: u32, b: u32) -> [u32; 2] {
+    [a.min(b), a.max(b)]
+}
+pub fn bounds(it: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
+    it.fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(l, h), p| {
+        (l.min(p), h.max(p))
+    })
+}
+impl Mesh {
+    pub fn check(&self) -> Result<()> {
+        if self.f.is_empty()
+            || self.p.iter().any(|p| !p.is_finite())
+            || self.f.iter().flatten().any(|&i| i as usize >= self.p.len())
+        {
+            return Err("Empty mesh or invalid coordinates / triangle indices".into());
+        }
+        Ok(())
+    }
+    pub fn tri(&self, i: usize) -> [Vec3; 3] {
+        self.f[i].map(|v| self.p[v as usize])
+    }
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        bounds(self.p.iter().copied())
+    }
+    pub fn center(&self) -> Vec3 {
+        let (l, h) = self.bounds();
+        (l + h) * 0.5
+    }
+    pub fn normal(&self, i: usize) -> Vec3 {
+        let [a, b, c] = self.tri(i);
+        (b - a).cross(c - a)
+    }
+    pub fn normals(&self) -> Vec<Vec3> {
+        let mut n = vec![Vec3::ZERO; self.p.len()];
+        for (i, f) in self.f.iter().enumerate() {
+            let t = self.normal(i);
+            for &j in f {
+                n[j as usize] += t
+            }
+        }
+        n.iter_mut().for_each(|a| *a = a.normalize_or_zero());
+        n
+    }
+    pub fn transform(&mut self, t: Mat4) {
+        for p in &mut self.p {
+            *p = t.transform_point3(*p)
+        }
+        if t.determinant() < 0.0 {
+            self.flip()
+        }
+    }
+    pub fn flip(&mut self) {
+        for f in &mut self.f {
+            f.swap(1, 2)
+        }
+    }
+    pub fn append(&mut self, m: &Self) {
+        let off = self.p.len() as u32;
+        self.p.extend(&m.p);
+        self.f.extend(m.f.iter().map(|f| f.map(|j| j + off)))
+    }
+    pub fn manifold(&self) -> Result<Solid> {
+        let points: Vec<_> = self.p.iter().flat_map(|v| v.to_array()).collect();
+        Solid::from_mesh_f32(&points, 3, self.f.as_flattened())
+            .map_err(|e| format!("Closed, consistently wound mesh required ({e:?})"))
+    }
+    pub fn from(s: Solid) -> Self {
+        let (p, stride, f) = s.to_mesh_f32();
+        if stride < 3 {
+            return Self::default();
+        }
+        Self {
+            p: p.chunks_exact(stride).map(Vec3::from_slice).collect(),
+            f: f.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(),
+        }
+    }
+    pub fn primitive(name: &str, size: f32) -> Self {
+        let d = size as f64;
+        let mut m = match name {
+            "Cube" => Self::from(Solid::cube(d, d, d, true)),
+            "Sphere" => Self::from(Solid::sphere(d / 2., 80)),
+            "Cone" | "Cylinder" => Self::from(Solid::cylinder(
+                d,
+                d / 2.,
+                if name == "Cone" { 0. } else { d / 2. },
+                80,
+                false,
+            )),
+            _ => Self::vase(),
+        };
+        let (l, h) = m.bounds();
+        m.transform(Mat4::from_translation(-l.z * Vec3::Z));
+        m.transform(Mat4::from_scale(Vec3::splat(size / (h - l).max_element())));
+        m
+    }
+    pub fn vase() -> Self {
+        let mut m = Self::default();
+        const N: u32 = 144;
+        const H: u32 = 70;
+        for k in 0..2 {
+            for j in 0..=H {
+                for i in 0..N {
+                    let t = i as f32 * std::f32::consts::TAU / N as f32;
+                    let z = j as f32 / H as f32;
+                    let r = 23. + 9. * (z * 5.7).sin() + 5. * z + 1.8 * (t * 14. - z * 9.).cos()
+                        - k as f32 * 2.3;
+                    m.p.push(vec3(
+                        r * t.cos(),
+                        r * t.sin(),
+                        z * (88. - k as f32 * 2.4) + k as f32 * 2.4,
+                    ));
+                }
+            }
+        }
+        let n = N * (H + 1);
+        for k in 0..2 {
+            let cap = m.p.len() as u32;
+            m.p.push(vec3(0., 0., k as f32 * 2.4));
+            for i in 0..N {
+                let a = i + k * n;
+                let b = (i + 1) % N + k * n;
+                m.f.push(if k == 0 { [cap, b, a] } else { [cap, a, b] });
+                for j in 0..H {
+                    let (mut x, mut y) = (a + j * N, b + j * N);
+                    if k == 1 {
+                        std::mem::swap(&mut x, &mut y)
+                    }
+                    m.f.extend([[x, y, y + N], [x, y + N, x + N]])
+                }
+                if k == 0 {
+                    let (x, y) = (a + H * N, b + H * N);
+                    m.f.extend([[x, y, y + n], [x, y + n, x + n]])
+                }
+            }
+        }
+        m
+    }
+    pub fn compact(&mut self) {
+        let mut map = HashMap::new();
+        let mut p = vec![];
+        for f in &mut self.f {
+            for j in f {
+                *j = *map.entry(*j).or_insert_with(|| {
+                    p.push(self.p[*j as usize]);
+                    (p.len() - 1) as u32
+                })
+            }
+        }
+        self.p = p
+    }
+    pub fn subset(&self, sel: &HashSet<usize>, keep: bool) -> Self {
+        let mut m = Self {
+            p: self.p.clone(),
+            f: self
+                .f
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &f)| (sel.contains(&i) == keep).then_some(f))
+                .collect(),
+        };
+        m.compact();
+        m
+    }
+    pub fn reduce(&mut self, ratio: f32) -> Result<()> {
+        let points: Vec<_> = self.p.iter().map(|p| p.to_array()).collect();
+        let data = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&points), 12, 0)
+            .map_err(|e| e.to_string())?;
+        let f = meshopt::simplify(
+            self.f.as_flattened(),
+            &data,
+            (self.f.len() as f32 * ratio) as usize * 3,
+            1.,
+            meshopt::SimplifyOptions::LockBorder,
+            None,
+        );
+        self.f = f.chunks_exact(3).map(|f| [f[0], f[1], f[2]]).collect();
+        self.compact();
+        self.check()
+    }
+    pub fn refine(&mut self, region: Option<(Vec3, f32)>) {
+        let mut mid = HashMap::new();
+        for i in 0..self.f.len() {
+            if let Some((pt, r)) = region {
+                let [a, b, c] = self.tri(i);
+                if closest(pt, a, b, c).distance(pt) > r {
+                    continue;
+                }
+            }
+            let [a, b, c] = self.f[i];
+            for (x, y) in [(a, b), (b, c), (c, a)] {
+                let (p, q) = (self.p[x as usize], self.p[y as usize]);
+                if region.is_some_and(|(_, r)| p.distance(q) < r * 0.32) {
+                    continue;
+                }
+                mid.entry(edge(x, y)).or_insert_with(|| {
+                    self.p.push((p + q) * 0.5);
+                    (self.p.len() - 1) as u32
+                });
+            }
+        }
+        if mid.is_empty() {
+            return;
+        }
+        let mut out = Vec::with_capacity(self.f.len() + 2 * mid.len());
+        for &[a, b, c] in &self.f {
+            if !mid.contains_key(&edge(a, b))
+                && !mid.contains_key(&edge(b, c))
+                && !mid.contains_key(&edge(c, a))
+            {
+                out.push([a, b, c]);
+                continue;
+            }
+            let mut tris = vec![[a, b, c]];
+            for (x, y) in [(a, b), (b, c), (c, a)] {
+                if let Some(&m) = mid.get(&edge(x, y)) {
+                    for k in 0..tris.len() {
+                        let t = tris[k];
+                        if let Some(i) = (0..3).find(|&i| t[i] == x && t[(i + 1) % 3] == y) {
+                            let z = t[(i + 2) % 3];
+                            tris[k] = [x, m, z];
+                            tris.push([m, y, z]);
+                            break;
+                        }
+                    }
+                }
+            }
+            out.extend(tris)
+        }
+        self.f = out
+    }
+    pub fn average(&self) -> Vec<Vec3> {
+        let mut a = vec![Vec3::ZERO; self.p.len()];
+        let mut n = vec![0.; a.len()];
+        for &[x, y, z] in &self.f {
+            for (i, j, k) in [(x, y, z), (y, z, x), (z, x, y)] {
+                a[i as usize] += self.p[j as usize] + self.p[k as usize];
+                n[i as usize] += 2.
+            }
+        }
+        a.iter_mut().enumerate().for_each(|(i, p)| {
+            if n[i] > 0. {
+                *p /= n[i]
+            } else {
+                *p = self.p[i]
+            }
+        });
+        a
+    }
+    pub fn smooth(&mut self) {
+        for s in [0.48, -0.49].repeat(4) {
+            let avg = self.average();
+            for (p, q) in self.p.iter_mut().zip(avg) {
+                *p = p.lerp(q, s)
+            }
+        }
+    }
+    pub fn sculpt(&mut self, pt: Vec3, n: Vec3, r: f32, strength: f32, kind: &str, adaptive: bool) {
+        if adaptive && self.f.len() < 1_500_000 {
+            self.refine(Some((pt, r)))
+        }
+        let aux = match kind {
+            "Smooth" => self.average(),
+            "Inflate" => self.normals(),
+            _ => Vec::new(),
+        };
+        for (i, p) in self.p.iter_mut().enumerate() {
+            let t = 1. - p.distance(pt) / r;
+            if t > 0. {
+                let motion = match kind {
+                    "Smooth" => aux[i] - *p,
+                    "Flatten" => n * n.dot(pt - *p),
+                    "Inflate" => aux[i] * r * 0.16,
+                    _ => n * r * 0.16,
+                };
+                *p += motion * (t * t * (3. - 2. * t) * strength)
+            }
+        }
+    }
+    pub fn edges(&self) -> HashMap<[u32; 2], (u32, [u32; 2])> {
+        let mut e = HashMap::new();
+        for &[a, b, c] in &self.f {
+            for (x, y) in [(a, b), (b, c), (c, a)] {
+                e.entry(edge(x, y)).or_insert((0, [x, y])).0 += 1
+            }
+        }
+        e
+    }
+    pub fn volume(&self) -> f64 {
+        (0..self.f.len())
+            .map(|i| {
+                let [a, b, c] = self.tri(i).map(|v| v.as_dvec3());
+                a.dot(b.cross(c)) / 6.
+            })
+            .sum()
+    }
+    pub fn repair(&mut self) {
+        let mut map = HashMap::new();
+        let remap: Vec<_> = self
+            .p
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                *map.entry(p.to_array().map(|x| if x == 0. { 0 } else { x.to_bits() }))
+                    .or_insert(i as u32)
+            })
+            .collect();
+        let mut seen = HashSet::new();
+        self.f.retain_mut(|f| {
+            *f = f.map(|i| remap[i as usize]);
+            let mut k = *f;
+            k.sort();
+            k[0] != k[1] && k[1] != k[2] && seen.insert(k)
+        });
+        self.compact();
+        let mut next: HashMap<u32, u32> = self
+            .edges()
+            .values()
+            .filter_map(|&(count, [a, b])| (count == 1).then_some((a, b)))
+            .collect();
+        while let Some(&start) = next.keys().next() {
+            let mut path = vec![start];
+            while let Some(x) = next.remove(path.last().unwrap()) {
+                if x == start {
+                    if path.len() >= 3 {
+                        let c = path.iter().map(|&i| self.p[i as usize]).sum::<Vec3>()
+                            / path.len() as f32;
+                        let j = self.p.len() as u32;
+                        self.p.push(c);
+                        path.push(start);
+                        for pair in path.windows(2) {
+                            self.f.push([pair[1], pair[0], j])
+                        }
+                    }
+                    break;
+                }
+                path.push(x)
+            }
+        }
+        if self.volume() < 0. {
+            self.flip()
+        }
+    }
+    #[cfg(test)]
+    pub fn thickness(&self) -> Vec<f32> {
+        self.measure(&Default::default(), &Default::default())
+    }
+    pub fn measure(
+        &self,
+        progress: &std::sync::atomic::AtomicUsize,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Vec<f32> {
+        let tree = Bvh::build(self);
+        let eps = (self.bounds().1 - self.bounds().0).length() * 1e-6;
+        (0..self.f.len())
+            .into_par_iter()
+            .map(|i| {
+                let [a, b, c] = self.tri(i);
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return f32::INFINITY;
+                }
+                progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let d = -self.normal(i).normalize_or_zero();
+                tree.hit(self, (a + b + c) / 3. + d * eps, d)
+                    .map_or(f32::INFINITY, |(t, _)| t + eps)
+            })
+            .collect()
+    }
+}
+pub fn closest(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
+    let n = (b - a).cross(c - a).normalize_or_zero();
+    let q = p - n.dot(p - a) * n;
+    let mut best = a;
+    let mut inside = n != Vec3::ZERO;
+    for (x, y) in [(a, b), (b, c), (c, a)] {
+        let d = y - x;
+        if d.cross(q - x).dot(n) < 0. {
+            inside = false
+        }
+        let s = x + d * ((p - x).dot(d) / d.length_squared().max(1e-30)).clamp(0., 1.);
+        if s.distance_squared(p) < best.distance_squared(p) {
+            best = s
+        }
+    }
+    if inside {
+        q
+    } else {
+        best
+    }
+}
+pub struct Bvh {
+    lo: Vec3,
+    hi: Vec3,
+    ids: Vec<usize>,
+    children: Option<Box<[Bvh; 2]>>,
+}
+impl Bvh {
+    pub fn build(m: &Mesh) -> Self {
+        Self::sub(m, (0..m.f.len()).collect())
+    }
+    fn sub(m: &Mesh, mut ids: Vec<usize>) -> Self {
+        let (lo, hi) = bounds(ids.iter().flat_map(|&i| m.tri(i)));
+        let d = hi - lo;
+        let children = if ids.len() > 10 {
+            let axis = if d.x >= d.y && d.x >= d.z {
+                0
+            } else if d.y >= d.z {
+                1
+            } else {
+                2
+            };
+            let center = |i| {
+                let [a, b, c] = m.tri(i);
+                (a + b + c)[axis]
+            };
+            let mid = ids.len() / 2;
+            ids.select_nth_unstable_by(mid, |&a, &b| center(a).total_cmp(&center(b)));
+            let b = ids.split_off(mid);
+            Some(Box::new([
+                Self::sub(m, std::mem::take(&mut ids)),
+                Self::sub(m, b),
+            ]))
+        } else {
+            None
+        };
+        Self {
+            lo,
+            hi,
+            ids,
+            children,
+        }
+    }
+    // Reuse the picking tree after strokes that keep the original triangle indices.
+    pub fn refit(&mut self, m: &Mesh) {
+        (self.lo, self.hi) = if let Some(children) = &mut self.children {
+            for child in children.iter_mut() {
+                child.refit(m)
+            }
+            (
+                children[0].lo.min(children[1].lo),
+                children[0].hi.max(children[1].hi),
+            )
+        } else {
+            bounds(self.ids.iter().flat_map(|&i| m.tri(i)))
+        };
+    }
+    pub fn hit(&self, m: &Mesh, o: Vec3, d: Vec3) -> Option<(f32, usize)> {
+        let mut best = (f32::INFINITY, 0);
+        self.visit(m, o, d, &mut best);
+        best.0.is_finite().then_some(best)
+    }
+    fn visit(&self, m: &Mesh, o: Vec3, d: Vec3, best: &mut (f32, usize)) {
+        let (mut near, mut far) = (0f32, best.0);
+        for i in 0..3 {
+            if d[i].abs() < 1e-12 {
+                if o[i] < self.lo[i] || o[i] > self.hi[i] {
+                    return;
+                }
+            } else {
+                let a = (self.lo[i] - o[i]) / d[i];
+                let b = (self.hi[i] - o[i]) / d[i];
+                near = near.max(a.min(b));
+                far = far.min(a.max(b));
+                if near > far {
+                    return;
+                }
+            }
+        }
+        if let Some(kids) = &self.children {
+            for k in kids.iter() {
+                k.visit(m, o, d, best)
+            }
+        }
+        for &i in &self.ids {
+            let [a, b, c] = m.tri(i);
+            let (e, f) = (b - a, c - a);
+            let h = d.cross(f);
+            let det = e.dot(h);
+            if det.abs() < 1e-10 {
+                continue;
+            }
+            let s = o - a;
+            let u = s.dot(h) / det;
+            let q = s.cross(e);
+            let v = d.dot(q) / det;
+            let t = f.dot(q) / det;
+            if u >= 0. && v >= 0. && u + v <= 1. && t > 1e-7 && t < best.0 {
+                *best = (t, i)
+            }
+        }
+    }
+}
+impl Bvh {
+    fn nearest(&self, m: &Mesh, p: Vec3, best: &mut f32) {
+        if p.clamp(self.lo, self.hi).distance_squared(p) >= *best {
+            return;
+        }
+        if let Some(c) = &self.children {
+            let ds = |b: &Bvh| p.clamp(b.lo, b.hi).distance_squared(p);
+            let i = usize::from(ds(&c[1]) < ds(&c[0]));
+            c[i].nearest(m, p, best);
+            c[1 - i].nearest(m, p, best)
+        }
+        for &i in &self.ids {
+            let [a, b, c] = m.tri(i);
+            *best = best.min(closest(p, a, b, c).distance_squared(p))
+        }
+    }
+}
+impl Mesh {
+    pub fn offset(
+        &self,
+        wall: f32,
+        res: f32,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Mesh> {
+        let (l, h) = self.bounds();
+        let pitch = (h - l).max_element() / res;
+        if wall > 0. && pitch > wall {
+            return Err("Raise resolution or increase wall thickness".into());
+        }
+        let tree = Bvh::build(self);
+        let pad = Vec3::splat(pitch * 3.);
+        let inner = Solid::from_sdf(
+            |x, y, z| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return -1.;
+                }
+                let p = vec3(x as f32, y as f32, z as f32);
+                let d = vec3(0.384, 0.582, 0.711).normalize();
+                let inside = tree
+                    .hit(self, p, d)
+                    .is_some_and(|(_, i)| self.normal(i).dot(d) > 0.);
+                let mut dist = f32::INFINITY;
+                tree.nearest(self, p, &mut dist);
+                ((if inside { dist.sqrt() } else { -dist.sqrt() }) - wall) as f64
+            },
+            (
+                (l - pad).as_dvec3().to_array(),
+                (h + pad).as_dvec3().to_array(),
+            ),
+            pitch as f64,
+            0.,
+            -1.,
+        );
+        if inner.is_empty() {
+            return Err("No solid interior at these settings".into());
+        }
+        Ok(Self::from(if wall > 0. {
+            self.manifold()?.difference(&inner)
+        } else {
+            inner
+        }))
+    }
+    pub fn supports(&self, spacing: f32, r: f32, angle: f32) -> Result<Self> {
+        let (l, h) = self.bounds();
+        let size = (h - l) / spacing;
+        if size.x.ceil() * size.y.ceil() > 20000. {
+            return Err("Increase post spacing".into());
+        }
+        let tree = Bvh::build(self);
+        let mut result = Mesh::default();
+        for i in 0..size.x.ceil() as usize {
+            for j in 0..size.y.ceil() as usize {
+                let x = l.x + (i as f32 + 0.5) * spacing;
+                let y = l.y + (j as f32 + 0.5) * spacing;
+                if let Some((t, k)) = tree.hit(self, vec3(x, y, -0.01), Vec3::Z) {
+                    if t > 0.2 && self.normal(k).normalize_or_zero().z < -angle.to_radians().cos() {
+                        result.append(&Self::from(
+                            Solid::cylinder((t - 0.01) as f64, r as f64, r as f64, 12, false)
+                                .translate(x as f64, y as f64, 0.),
+                        ))
+                    }
+                }
+            }
+        }
+        if result.f.is_empty() {
+            return Err("No exposed overhangs above the bed".into());
+        }
+        Ok(result)
+    }
+    pub fn orient(&mut self) {
+        let mut best = (f32::INFINITY, Mat4::IDENTITY);
+        for n in [Vec3::Z, Vec3::X, Vec3::Y, -Vec3::Z, -Vec3::X, -Vec3::Y] {
+            let rot = Mat4::from_quat(Quat::from_rotation_arc(n, Vec3::Z));
+            let (l, h) = bounds(self.p.iter().map(|p| rot.transform_point3(*p)));
+            let score = h.z - l.z;
+            if score < best.0 {
+                best = (score, Mat4::from_translation(-l.z * Vec3::Z) * rot)
+            }
+        }
+        self.transform(best.1)
+    }
+}
+pub fn arrange(parts: &mut [Part], gap: f32) -> Result<()> {
+    let (mut x, mut y, mut depth) = (-110., -110., 0f32);
+    for obj in parts.iter_mut().filter(|p| p.visible) {
+        let (l, h) = obj.mesh.bounds();
+        let d = h - l;
+        if x + d.x > 110. {
+            x = -110.;
+            y += depth + gap;
+            depth = 0.
+        }
+        if d.x > 220. || y + d.y > 110. {
+            return Err("Parts exceed the 220 mm bed".into());
+        }
+        Arc::make_mut(&mut obj.mesh).transform(Mat4::from_translation(vec3(x, y, 0.) - l));
+        x += d.x + gap;
+        depth = depth.max(d.y)
+    }
+    Ok(())
+}

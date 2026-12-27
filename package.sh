@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+out="$PWD/dist"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+dir="$stage/deb"
+app="$stage/MeshBench.AppDir"
+mkdir -p "$dir"/{DEBIAN,usr/{bin,share/{applications,icons/hicolor/scalable/apps,doc/meshbench-rs}}} "$out" "$app"
+cp packaging/control "$dir/DEBIAN/"
+install -m755 target/release/meshbench-rs "$dir/usr/bin/"
+cp packaging/meshbench-rs.desktop "$dir/usr/share/applications/"
+cp packaging/meshbench-rs.svg "$dir/usr/share/icons/hicolor/scalable/apps/"
+cp README.md LICENSE NOTICES.txt "$dir/usr/share/doc/meshbench-rs/"
+dpkg-deb --root-owner-group -Zxz -z4 --build "$dir" "$out/meshbench-rs_0.3.0_amd64.deb"
+cp -r "$dir/usr" "$app"
+cp packaging/meshbench-rs.{desktop,svg} "$app/"
+ln -s usr/bin/meshbench-rs "$app/AppRun"
+if [ -n "${APPIMAGETOOL:-}" ]; then
+  ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --runtime-file "$RUNTIME" "$app" "$out/MeshBench-0.3.0-x86_64.AppImage"
+fi

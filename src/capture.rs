@@ -1,0 +1,119 @@
+use super::*;
+pub fn run(args: &[PathBuf]) {
+    use wgpu::*;
+    let instance = Instance::new(&InstanceDescriptor::default());
+    let ad = pollster::block_on(instance.request_adapter(&RequestAdapterOptions::default()))
+        .expect("graphics adapter");
+    eprintln!("{:?}", ad.get_info());
+    let (d, q) = pollster::block_on(ad.request_device(&DeviceDescriptor::default(), None)).unwrap();
+    let format = TextureFormat::Rgba8Unorm;
+    let ctx = eg::Context::default();
+    let mut app = Editor::new(Gpu::new(&d, format));
+    if let Some(t) = args.get(1) {
+        if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
+            app.choose(name)
+        }
+    }
+    let size = Extent3d {
+        width: 1408,
+        height: 880,
+        depth_or_array_layers: 1,
+    };
+    let tex = |format| {
+        d.create_texture(&TextureDescriptor {
+            label: None,
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    };
+    let target = tex(format);
+    let view = target.create_view(&Default::default());
+    let depth = tex(TextureFormat::Depth32Float).create_view(&Default::default());
+    let mut renderer =
+        egui_wgpu::Renderer::new(&d, format, Some(TextureFormat::Depth32Float), 1, false);
+    let screen = egui_wgpu::ScreenDescriptor {
+        size_in_pixels: [size.width, size.height],
+        pixels_per_point: 1.,
+    };
+    for frame in 0..4 {
+        let output = ctx.run(
+            eg::RawInput {
+                time: Some(frame as f64 * 0.3),
+                screen_rect: Some(eg::Rect::from_min_size(
+                    eg::Pos2::ZERO,
+                    eg::vec2(size.width as f32, size.height as f32),
+                )),
+                ..Default::default()
+            },
+            |c| app.ui(c),
+        );
+        for (id, delta) in output.textures_delta.set {
+            renderer.update_texture(&d, &q, id, &delta)
+        }
+        let jobs = ctx.tessellate(output.shapes, 1.);
+        let mut enc = d.create_command_encoder(&Default::default());
+        let cmd = renderer.update_buffers(&d, &q, &mut enc, &jobs, &screen);
+        let mut pass = enc
+            .begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(wgpu::Color::WHITE),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth,
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &jobs, &screen);
+        drop(pass);
+        q.submit(cmd.into_iter().chain(Some(enc.finish())));
+    }
+    let mut enc = d.create_command_encoder(&Default::default());
+    let buf = d.create_buffer(&BufferDescriptor {
+        label: None,
+        size: (size.width * size.height * 4) as u64,
+        usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    enc.copy_texture_to_buffer(
+        target.as_image_copy(),
+        TexelCopyBufferInfo {
+            buffer: &buf,
+            layout: TexelCopyBufferLayout {
+                bytes_per_row: Some(size.width * 4),
+                ..Default::default()
+            },
+        },
+        size,
+    );
+    q.submit(Some(enc.finish()));
+    buf.slice(..).map_async(MapMode::Read, |r| r.unwrap());
+    d.poll(Maintain::Wait);
+    let mut png = png::Encoder::new(
+        std::fs::File::create(&args[0]).unwrap(),
+        size.width,
+        size.height,
+    );
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    png.write_header()
+        .unwrap()
+        .write_image_data(&buf.slice(..).get_mapped_range())
+        .unwrap();
+}

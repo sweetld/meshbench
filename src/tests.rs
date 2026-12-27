@@ -1,0 +1,249 @@
+use super::*;
+fn cube() -> Mesh {
+    Mesh::primitive("Cube", 20.)
+}
+#[test]
+fn primitives() {
+    for n in ["Cube", "Twist vase", "Cone", "Cylinder", "Sphere"] {
+        let m = Mesh::primitive(n, 20.);
+        m.check().unwrap();
+        assert!(m.manifold().is_ok(), "{n}");
+        assert!(m.volume() > 0.);
+        assert!(m.bounds().0.z.abs() < 0.001)
+    }
+}
+#[test]
+fn files_round_trip() {
+    let dir = std::env::temp_dir().join(format!("meshbench-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut parts = vec![Part::new("First", cube()), Part::new("Second", cube())];
+    parts[1].visible = false;
+    for ext in ["stl", "obj", "off", "ply", "glb", "mb3"] {
+        let p = dir.join(format!("mesh.{ext}"));
+        let project = ext == "mb3";
+        files::save(&p, if project { &parts } else { &parts[..1] }).unwrap();
+        let m = files::load(&p).unwrap();
+        assert!((m[0].mesh.volume() - 8000.).abs() < 0.01, "{ext}");
+        assert!(m[0].mesh.manifold().is_ok());
+        if project {
+            assert!(!m[1].visible);
+            assert_eq!(m[1].name, "Second")
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap()
+}
+#[test]
+fn sculpt_and_repair() {
+    let mut m = cube();
+    m.refine(None);
+    m.refine(Some((Vec3::Z * 20., 2.)));
+    assert!(m.manifold().is_ok());
+    let v = m.volume();
+    m.sculpt(Vec3::Z * 20., Vec3::Z, 8., 0.5, "Draw", true);
+    assert!(m.volume() > v);
+    assert!(m.manifold().is_ok());
+    m.f.remove(0);
+    m.repair();
+    assert!(m.manifold().is_ok())
+}
+#[test]
+fn pick_and_thickness() {
+    let m = cube();
+    let b = Bvh::build(&m);
+    let (t, _) = b.hit(&m, Vec3::Z * 30., -Vec3::Z).unwrap();
+    assert_eq!(t, 10.);
+    assert!(m.thickness().iter().all(|v| (v - 20.).abs() < 0.01));
+}
+#[test]
+fn boolean_and_cut() {
+    let a = cube().manifold().unwrap();
+    let b = a.translate(10., 0., 0.);
+    assert_eq!(a.union(&b).volume().round(), 12000.);
+    assert_eq!(a.difference(&b).volume().round(), 4000.);
+    assert_eq!(a.intersection(&b).volume().round(), 4000.);
+    assert_eq!(a.trim_by_plane([0., 0., 1.], 10.).volume().round(), 4000.)
+}
+#[test]
+fn solid_shell() {
+    let m = cube();
+    let c = AtomicBool::new(false);
+    let shell = m.offset(2., 32., &c).unwrap();
+    assert!((shell.volume() - 3904.).abs() < 200.);
+    let solid = m.offset(0., 32., &c).unwrap();
+    assert!((solid.volume() - 8000.).abs() < 200.)
+}
+#[test]
+fn print_prep() {
+    let mut m = Mesh::primitive("Sphere", 20.);
+    let n = m.f.len();
+    m.reduce(0.45).unwrap();
+    assert!(m.f.len() < n);
+    let posts = m.supports(3., 0.5, 45.).unwrap();
+    assert!(posts.volume() > 0.);
+    let mut parts = [Part::new("A", m), Part::new("B", cube())];
+    arrange(&mut parts, 3.).unwrap();
+    assert!(parts[0].mesh.bounds().1.x < parts[1].mesh.bounds().0.x)
+}
+#[test]
+fn camera_projection() {
+    let mut cam = Camera {
+        at: Vec3::Z * 10.,
+        yaw: 0.3,
+        tilt: 0.4,
+        span: 50.,
+        ortho: false,
+    };
+    let r = Rect::from_min_size(pos2(200., 30.), vec2(900., 680.));
+    for ortho in [true, false] {
+        cam.ortho = ortho;
+        let pt = glam::vec3(3., -4., 10.);
+        let (o, d) = cam.ray(r, cam.screen(r, pt));
+        assert!((pt - o).cross(d).length() < 0.01)
+    }
+}
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn viewport_stroke_undo() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) =
+        pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
+    let mut app = Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    let ctx = Context::default();
+    let frame = |a: &mut Editor, events: Vec<Event>| {
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1408., 880.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| a.ui(ctx),
+        );
+    };
+    let click = |a: &mut Editor, pos: Pos2| {
+        frame(a, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                a,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+            )
+        }
+    };
+    for _ in 0..4 {
+        frame(&mut app, vec![])
+    }
+    click(&mut app, pos2(35., 217.));
+    assert_eq!(app.tool, "Select");
+    click(&mut app, pos2(857., 440.));
+    assert!(!app.selected.is_empty());
+    click(&mut app, pos2(35., 290.));
+    assert_eq!(app.tool, "Sculpt");
+    let old = app.parts[0].mesh.clone();
+    click(&mut app, pos2(857., 440.));
+    assert_ne!(app.parts[0].mesh.volume(), old.volume());
+    app.undo(false);
+    assert_eq!(app.parts[0].mesh.volume(), old.volume());
+    app.undo(true);
+    assert_ne!(app.parts[0].mesh.volume(), old.volume());
+}
+
+#[test]
+fn sparse_history_and_structural_fallback() {
+    let mut parts = vec![Part::new("Test", cube())];
+    let mut idx = 0;
+    let mut entry = history::Entry::Scene(parts.clone(), 0);
+    let old = parts[0].mesh.p[0];
+    Arc::make_mut(&mut parts[0].mesh).p[0] += Vec3::X;
+    entry.compact(&parts, 0);
+    assert!(matches!(&entry,history::Entry::Stroke{points,..} if points.len()==1));
+    let redo = entry.swap(&mut parts, &mut idx);
+    assert_eq!(parts[0].mesh.p[0], old);
+    redo.swap(&mut parts, &mut idx);
+    assert_eq!(parts[0].mesh.p[0], old + Vec3::X);
+    let mut topology = history::Entry::Scene(parts.clone(), 0);
+    Arc::make_mut(&mut parts[0].mesh).refine(None);
+    topology.compact(&parts, 0);
+    assert!(matches!(topology, history::Entry::Scene(..)));
+}
+#[test]
+fn refit_after_deformation() {
+    let mut m = cube();
+    let mut tree = Bvh::build(&m);
+    m.transform(Mat4::from_translation(Vec3::X * 100.));
+    tree.refit(&m);
+    assert_eq!(
+        tree.hit(&m, glam::vec3(100., 0., 25.), -Vec3::Z).unwrap().0,
+        5.
+    );
+    assert!(tree.hit(&m, Vec3::Z * 25., -Vec3::Z).is_none());
+}
+#[test]
+fn cancellation_and_progress() {
+    let progress = std::sync::atomic::AtomicUsize::new(0);
+    let m = cube();
+    let cancel = AtomicBool::new(true);
+    assert!(m
+        .measure(&progress, &cancel)
+        .iter()
+        .all(|v| v.is_infinite()));
+    assert_eq!(progress.load(Ordering::Relaxed), 0);
+    cancel.store(false, Ordering::Relaxed);
+    m.measure(&progress, &cancel);
+    assert_eq!(progress.load(Ordering::Relaxed), m.f.len());
+}
+#[test]
+fn stl_fixtures() {
+    let Some(dir) = std::env::var_os("MESHBENCH_STL_FIXTURES") else {
+        return;
+    };
+    let mut count = 0;
+    let mut faces = 0;
+    for file in std::fs::read_dir(dir).unwrap().flatten() {
+        let path = file.path();
+        if files::ext(&path) != "stl" {
+            continue;
+        }
+        let objects = files::load(&path).unwrap_or_else(|e| panic!("{} {e}", path.display()));
+        let m = &objects[0].mesh;
+        let mut tree = Bvh::build(m);
+        tree.refit(m);
+        count += 1;
+        faces += m.f.len();
+    }
+    assert!(count > 0);
+    println!("Validated {count} imported STL files with {faces} faces");
+}
+
+#[test]
+#[ignore = "Stress test with one million triangles"]
+fn million_triangle_stl() {
+    let mut mesh = Mesh::default();
+    let sample = Mesh::vase();
+    for i in 0..25 {
+        let mut part = sample.clone();
+        part.transform(Mat4::from_translation(glam::vec3(
+            (i % 5) as f32 * 90.,
+            (i / 5) as f32 * 90.,
+            0.,
+        )));
+        mesh.append(&part);
+    }
+    let n = mesh.f.len();
+    assert!(n >= 1_000_000);
+    let path = std::env::temp_dir().join(format!("meshbench-large-{}.stl", std::process::id()));
+    files::save(&path, &[Part::new("Test", mesh)]).unwrap();
+    let parts = files::load(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let m = &parts[0].mesh;
+    assert_eq!(m.f.len(), n);
+    let mut tree = Bvh::build(m);
+    tree.refit(m);
+    assert!(tree.hit(m, glam::vec3(0., 0., 110.), -Vec3::Z).is_some());
+    println!("STL round trip and ray test passed for {n} triangles");
+}
