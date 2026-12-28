@@ -1,6 +1,12 @@
-# MeshBench Rust 0.8.0
+# MeshBench Rust 0.8.1
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## Changes in 0.8.1
+
+**Edit → Repair → Preview remesh** falls back to surface refinement when the input fails the closed-solid check. Use **Preview surface only** to choose this path directly. Long edges are split at shared midpoints. Inspect the surface preview using its Wireframe checkbox. For a 2,150 mm roof try 35.8 mm edges and a 100 mm Draw brush. Apply before sculpting. Cancel keeps the original object.
+
+This preserves existing openings and non-manifold junctions. The boundary edge count may increase because a long edge becomes multiple short ones. This operation does not make an object watertight, remove intersections or improve the shape of narrow triangles. Increase the target length if the preview reaches the three-million-triangle limit. Save a copy first if you need to retain face groups.
 
 ## Changes in 0.8.0
 
@@ -75,13 +81,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.8.0_amd64.deb
+    sudo apt install ./meshbench-rs_0.8.1_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.8.0-x86_64.AppImage
-    ./MeshBench-0.8.0-x86_64.AppImage
+    chmod +x MeshBench-0.8.1-x86_64.AppImage
+    ./MeshBench-0.8.1-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 

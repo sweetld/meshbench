@@ -256,6 +256,9 @@ impl Mesh {
                 });
             }
         }
+        self.apply_splits(mid);
+    }
+    fn apply_splits(&mut self, mid: HashMap<[u32; 2], u32>) {
         if mid.is_empty() {
             return;
         }
@@ -1029,6 +1032,53 @@ impl Part {
 }
 
 impl Mesh {
+    /// Split original triangles in place, sharing each midpoint across all
+    /// incident faces, even on boundary edges and non-manifold junctions.
+    pub fn surface_refine(
+        &self,
+        length: f32,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<Self> {
+        if !length.is_finite() || length <= 0. {
+            return Err("Choose a positive edge length".into());
+        }
+        let mut out = self.clone();
+        for _ in 0..32 {
+            let mut mid = HashMap::new();
+            let mut budget = out.f.len();
+            for (i, &[a, b, c]) in out.f.iter().enumerate() {
+                if i % 4096 == 0 && cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("Cancelled".into());
+                }
+                for (u, v) in [(a, b), (b, c), (c, a)] {
+                    let (p, q) = (out.p[u as usize], out.p[v as usize]);
+                    if p.distance(q) <= length {
+                        continue;
+                    }
+                    // Each split edge adds exactly one face per incidence.
+                    budget += 1;
+                    if budget > 3_000_000 {
+                        return Err("Surface preview exceeds 3 million triangles. Increase the target edge length.".into());
+                    }
+                    if let std::collections::hash_map::Entry::Vacant(entry) = mid.entry(edge(u, v))
+                    {
+                        let point = p * 0.5 + q * 0.5;
+                        if point == p || point == q {
+                            return Err("Edge length is below coordinate precision.".into());
+                        }
+                        entry.insert(out.p.len() as u32);
+                        out.p.push(point);
+                    }
+                }
+            }
+            if mid.is_empty() {
+                out.check()?;
+                return Ok(out);
+            }
+            out.apply_splits(mid);
+        }
+        Err("Increase target edge length for this surface.".into())
+    }
     pub fn remesh(&self, length: f32) -> Result<Self> {
         if !length.is_finite() || length <= 0. {
             return Err("Choose a positive edge length".into());

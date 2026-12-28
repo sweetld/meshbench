@@ -327,6 +327,22 @@ fn staged_edits() {
         }
         assert!(a.studio.stage.is_some(), "{name} failed {}", a.message);
     };
+    let mut open = editor();
+    let mut m = cube();
+    m.f.remove(0);
+    open.add(Part::new("Open", m));
+    open.edit_tab(5);
+    open.s.edge_length = 3.;
+    stage(&mut open, "Remesh");
+    assert_eq!(open.studio.stage.as_ref().unwrap().name, "Surface");
+    assert!(open.shown().0[0].mesh.f.len() > 11);
+    open.discard();
+    assert_eq!(open.parts[0].mesh.f.len(), 11);
+    stage(&mut open, "Surface");
+    open.apply();
+    assert!(open.parts[0].mesh.f.len() > 11);
+    open.undo(false);
+    assert_eq!(open.parts[0].mesh.f.len(), 11);
     let volume = |a: &Editor| {
         let (p, i) = a.shown();
         p[i].mesh.manifold().unwrap().volume().round()
@@ -772,4 +788,61 @@ fn indexed_mirrored_deformation_matches_full_mesh() {
         );
         assert_eq!(full.p, indexed.p);
     }
+}
+
+#[test]
+fn open_roof_refinement() {
+    let r = 1075.;
+    let mut roof = Mesh::default();
+    roof.p.push(Vec3::ZERO);
+    for i in 0..32 {
+        let a = i as f32 * std::f32::consts::TAU / 32.;
+        roof.p.push(Vec3::new(r * a.cos(), r * a.sin(), 0.));
+        roof.f.push([0, i + 1, (i + 1) % 32 + 1]);
+    }
+    let area = |m: &Mesh| {
+        (0..m.f.len())
+            .map(|i| m.normal(i).z as f64 * 0.5)
+            .sum::<f64>()
+    };
+    let c = AtomicBool::new(false);
+    assert!(roof.manifold().is_err());
+    let mut out = roof.surface_refine(35.8, &c).unwrap();
+    assert!((area(&roof) - area(&out)).abs() < area(&roof) * 1e-5);
+    let mut border = 0.;
+    for ([a, b], (uses, _)) in out.edges() {
+        let d = out.p[a as usize].distance(out.p[b as usize]);
+        assert!(d <= 35.8);
+        assert!(uses <= 2);
+        if uses == 1 {
+            border += d;
+        }
+    }
+    assert!((border - 32. * roof.p[1].distance(roof.p[2])).abs() < 1.);
+    assert!(
+        out.sculpt(
+            Vec3::new(300., 125., 0.),
+            Vec3::Z,
+            100.,
+            0.75,
+            "Draw",
+            false,
+            &BrushOptions::default(),
+            Vec3::ZERO
+        )
+        .1 > 0
+    );
+    assert!(out.bounds().1.z > 5.);
+    assert!(roof.surface_refine(35.8, &AtomicBool::new(true)).is_err());
+}
+
+#[test]
+fn shared_nonmanifold_junction() {
+    let mesh = Mesh {
+        p: vec![Vec3::ZERO, Vec3::X * 2., Vec3::Y, -Vec3::Y, Vec3::Z],
+        f: vec![[0, 1, 2], [1, 0, 3], [0, 1, 4]],
+    };
+    let out = mesh.surface_refine(1.5, &AtomicBool::new(false)).unwrap();
+    assert_eq!(out.p.iter().filter(|&&p| p == Vec3::X).count(), 1);
+    assert_eq!(out.edges().values().filter(|e| e.0 == 3).count(), 2);
 }

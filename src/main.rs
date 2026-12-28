@@ -32,6 +32,7 @@ const TOOLS: [&str; 9] = [
 type Scene = Vec<Part>;
 enum JobResult {
     Scene(Scene, usize),
+    Surface(Scene, usize),
     Thickness(Vec<f32>),
 }
 struct Pending {
@@ -474,6 +475,7 @@ impl Editor {
                     | "Optimise orientation" => (**m).clone(),
                     _ => Mesh::default(),
                 };
+                let mut surface = false;
                 let mut j = i;
                 match name {
                     "Union" | "Subtract" | "Intersect" | "Append" => {
@@ -568,7 +570,14 @@ impl Editor {
                     } else {
                         f32::INFINITY
                     }),
-                    "Remesh" => out = m.remesh(s.edge_length)?,
+                    "Remesh" | "Surface" => {
+                        surface = name == "Surface" || m.manifold().is_err();
+                        out = if surface {
+                            m.surface_refine(s.edge_length, &cancel)?
+                        } else {
+                            m.remesh(s.edge_length)?
+                        };
+                    }
                     "Bridge" => out = m.bridge(bridge.as_ref().unwrap())?,
                     "Largest shell" => {
                         out = Mesh::from(
@@ -623,7 +632,11 @@ impl Editor {
                     parts[j].groups.clear();
                 }
                 parts[j].mesh = Arc::new(out);
-                Ok(JobResult::Scene(parts, j))
+                if surface {
+                    Ok(JobResult::Surface(parts, j))
+                } else {
+                    Ok(JobResult::Scene(parts, j))
+                }
             };
             let _ = tx.send(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
@@ -638,8 +651,13 @@ impl Editor {
             match job.rx.try_recv() {
                 Ok(result) => {
                     self.job = None;
+                    let name = if matches!(&result, Ok(JobResult::Surface(..))) {
+                        "Surface".to_string()
+                    } else {
+                        name
+                    };
                     match result {
-                        Ok(JobResult::Scene(parts, i)) => {
+                        Ok(JobResult::Scene(parts, i)) | Ok(JobResult::Surface(parts, i)) => {
                             if matches!(
                                 name.as_str(),
                                 "Hollow"
@@ -647,6 +665,7 @@ impl Editor {
                                     | "Extrude"
                                     | "Repair"
                                     | "Remesh"
+                                    | "Surface"
                                     | "Make solid"
                                     | "Bridge"
                                     | "Optimise orientation"

@@ -165,7 +165,14 @@ impl Editor {
                     "Apply replaces both objects."
                 });
             }
-            if matches!(name.as_str(), "Bridge" | "Repair" | "Remesh" | "Make solid") {
+            if name == "Surface" {
+                ui.label("Long edges split on the existing surface. Openings and non-manifold edges are retained.");
+                ui.checkbox(&mut self.wire, "Wireframe");
+            }
+            if matches!(
+                name.as_str(),
+                "Bridge" | "Repair" | "Remesh" | "Surface" | "Make solid"
+            ) {
                 let counts = |mesh: &Mesh| {
                     let edges = mesh.edges();
                     (
@@ -519,11 +526,14 @@ impl Editor {
                 if action(
                     ui,
                     "Preview remesh",
-                    "Rebuild a closed solid with finer triangles",
+                    "Falls back to surface refinement on meshes rejected by the solid tool",
                 ) {
                     self.start("Remesh");
                 }
-                ui.label("For sculpting, try an edge length around a third of the brush radius.");
+                if ui.button("Preview surface only").clicked() {
+                    self.start("Surface");
+                }
+                ui.label("Open meshes use surface refinement. Holes stay open.");
                 ui.separator();
                 ui.add(
                     Slider::new(&mut self.s.res, 16.0..=192.)
