@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.5.0")
+                        RichText::new("MeshBench  0.5.1")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -579,6 +579,26 @@ impl Editor {
             if let Some(pt) = self.hover_hit {
                 let c = self.cam.screen(r, pt);
                 let radius = self.s.radius * r.height() / self.cam.span;
+                if self.tool == "Sculpt" {
+                    if self.brush_options.hardness > 0. {
+                        p.circle_stroke(c, radius * self.brush_options.hardness, (1., BLUE));
+                    }
+                    if self.brush_options.mirror != 0 {
+                        let axis = self.brush_options.mirror - 1;
+                        let mut reflected = pt;
+                        let center = if self.stroke {
+                            self.stroke_center
+                        } else {
+                            self.parts[self.index].mesh.center()
+                        };
+                        reflected[axis] = 2. * center[axis] - pt[axis];
+                        p.circle_stroke(
+                            self.cam.screen(r, reflected),
+                            radius,
+                            (1.5, Color32::from_rgb(215, 100, 30)),
+                        );
+                    }
+                }
                 p.circle_stroke(c, radius, (1.6, BLUE));
                 p.circle_stroke(c, radius + 1.8, (1., Color32::WHITE));
             }
@@ -805,6 +825,7 @@ impl Editor {
             let n = m.normal(i).normalize_or_zero();
             let count = m.f.len();
             if !self.stroke {
+                self.stroke_center = m.center();
                 self.record();
                 self.stroke = true
             }
@@ -815,6 +836,8 @@ impl Editor {
                 self.s.strength * if shift { -1. } else { 1. },
                 self.s.brush,
                 self.s.adaptive,
+                &self.brush_options,
+                self.stroke_center,
             );
             let mut tree = self.tree.take();
             self.invalidate();
@@ -861,7 +884,7 @@ impl Editor {
                 if self.tool == "Sculpt" {
                     section(ui, "Brush");
                     ui.horizontal_wrapped(|ui| {
-                        for b in ["Inflate", "Draw", "Smooth", "Flatten"] {
+                        for b in ["Inflate", "Draw", "Smooth", "Flatten", "Pinch", "Crease"] {
                             ui.selectable_value(&mut self.s.brush, b, b);
                         }
                     });
@@ -917,7 +940,38 @@ impl Editor {
                 } else {
                     ui.label("Strength");
                     ui.add(Slider::new(&mut self.s.strength, 0.01..=1.));
-                    ui.checkbox(&mut self.s.adaptive, "Local subdivision");
+                    ui.label("Hardness");
+                    ui.add(Slider::new(&mut self.brush_options.hardness, 0.0..=0.95))
+                        .on_hover_text("A harder brush has a larger full-strength centre.");
+                    ui.checkbox(&mut self.brush_options.front_only, "Front-facing only")
+                        .on_hover_text(
+                            "Skip vertices whose normals point away from the hit surface.",
+                        );
+                    section(ui, "Mirror across object centre");
+                    ui.horizontal(|ui| {
+                        for (i, label) in ["Off", "X", "Y", "Z"].iter().enumerate() {
+                            ui.selectable_value(&mut self.brush_options.mirror, i, *label);
+                        }
+                    });
+                    ui.checkbox(&mut self.s.adaptive, "Adaptive subdivision");
+                    if self.s.adaptive {
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, label) in ["Coarse", "Fine", "Extra fine"].iter().enumerate() {
+                                ui.selectable_value(&mut self.brush_options.detail, i, *label);
+                            }
+                        });
+                        let target = self.s.radius * [0.32, 0.18, 0.09][self.brush_options.detail];
+                        ui.label(format!("Target edge  {target:.3} mm"));
+                        ui.label("Splits long edges locally. Limit 1.5M triangles.");
+                    }
+                    ui.label(match self.s.brush {
+                        "Pinch" => "Pull material towards the stroke.",
+                        "Crease" => "Carve a narrow groove.",
+                        "Flatten" => "Level the surface at the contact point.",
+                        "Inflate" => "Expand along surface normals.",
+                        "Smooth" => "Relax uneven areas.",
+                        _ => "Raise the surface along the stroke normal.",
+                    });
                 }
                 ui.separator();
                 ui.label(
@@ -1097,7 +1151,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.1");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

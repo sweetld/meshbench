@@ -36,6 +36,13 @@ pub fn bounds(it: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
         (l.min(p), h.max(p))
     })
 }
+#[derive(Clone, Default)]
+pub struct BrushOptions {
+    pub hardness: f32,
+    pub front_only: bool,
+    pub mirror: usize,
+    pub detail: usize,
+}
 impl Mesh {
     pub fn check(&self) -> Result<()> {
         if self.f.is_empty()
@@ -208,19 +215,28 @@ impl Mesh {
         self.check()
     }
     pub fn refine(&mut self, region: Option<(Vec3, f32)>) {
+        self.split_edges(region, 0.32, None)
+    }
+    fn split_edges(&mut self, region: Option<(Vec3, f32)>, ratio: f32, mirror: Option<Vec3>) {
         let mut mid = HashMap::new();
         for i in 0..self.f.len() {
             if let Some((pt, r)) = region {
                 let [a, b, c] = self.tri(i);
-                if closest(pt, a, b, c).distance(pt) > r {
+                if closest(pt, a, b, c).distance(pt) > r
+                    && !mirror.is_some_and(|q| closest(q, a, b, c).distance(q) <= r)
+                {
                     continue;
                 }
             }
             let [a, b, c] = self.f[i];
             for (x, y) in [(a, b), (b, c), (c, a)] {
                 let (p, q) = (self.p[x as usize], self.p[y as usize]);
-                if region.is_some_and(|(_, r)| p.distance(q) < r * 0.32) {
+                if region.is_some_and(|(_, r)| p.distance(q) <= r * ratio) {
                     continue;
+                }
+                if region.is_some() && self.f.len() + 2 * (mid.len() + 1) > 1_500_000 {
+                    self.p.truncate(self.p.len() - mid.len());
+                    return;
                 }
                 mid.entry(edge(x, y)).or_insert_with(|| {
                     self.p.push((p + q) * 0.5);
@@ -238,6 +254,14 @@ impl Mesh {
                 && !mid.contains_key(&edge(c, a))
             {
                 out.push([a, b, c]);
+                continue;
+            }
+            if let (Some(&ab), Some(&bc), Some(&ca)) = (
+                mid.get(&edge(a, b)),
+                mid.get(&edge(b, c)),
+                mid.get(&edge(c, a)),
+            ) {
+                out.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]);
                 continue;
             }
             let mut tris = vec![[a, b, c]];
@@ -284,26 +308,77 @@ impl Mesh {
             }
         }
     }
-    pub fn sculpt(&mut self, pt: Vec3, n: Vec3, r: f32, strength: f32, kind: &str, adaptive: bool) {
-        if adaptive && self.f.len() < 1_500_000 {
-            self.refine(Some((pt, r)))
-        }
-        let aux = match kind {
-            "Smooth" => self.average(),
-            "Inflate" => self.normals(),
-            _ => Vec::new(),
-        };
-        for (i, p) in self.p.iter_mut().enumerate() {
-            let t = 1. - p.distance(pt) / r;
-            if t > 0. {
-                let motion = match kind {
-                    "Smooth" => aux[i] - *p,
-                    "Flatten" => n * n.dot(pt - *p),
-                    "Inflate" => aux[i] * r * 0.16,
-                    _ => n * r * 0.16,
-                };
-                *p += motion * (t * t * (3. - 2. * t) * strength)
+    pub fn sculpt(
+        &mut self,
+        pt: Vec3,
+        n: Vec3,
+        r: f32,
+        strength: f32,
+        kind: &str,
+        adaptive: bool,
+        options: &BrushOptions,
+        center: Vec3,
+    ) {
+        let axis = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z][options.mirror];
+        let reflect = |v: Vec3| v - 2. * axis * axis.dot(v);
+        let other = center + reflect(pt - center);
+        let mirrored = options.mirror != 0;
+        if adaptive {
+            let ratio = [0.32, 0.18, 0.09][options.detail];
+            for _ in 0..4 {
+                let before = self.f.len();
+                if before >= 1_500_000 {
+                    break;
+                }
+                self.split_edges(Some((pt, r)), ratio, mirrored.then_some(other));
+                if before == self.f.len() {
+                    break;
+                }
             }
+        }
+        let normals = if kind == "Inflate" || options.front_only {
+            self.normals()
+        } else {
+            Vec::new()
+        };
+        let avg = if kind == "Smooth" {
+            self.average()
+        } else {
+            Vec::new()
+        };
+        let weight = |d: f32| {
+            let t = ((1. - d / r) / (1. - options.hardness).max(0.01)).clamp(0., 1.);
+            t * t * (3. - 2. * t)
+        };
+        let other_n = reflect(n);
+        for (i, p) in self.p.iter_mut().enumerate() {
+            let dab = |target: Vec3, normal: Vec3| {
+                let delta = target - *p;
+                if delta.length_squared() >= r * r
+                    || (options.front_only && normals[i].dot(normal) <= 0.)
+                {
+                    return (Vec3::ZERO, 0.);
+                }
+                let w = weight(delta.length());
+                let tangent = delta - normal * normal.dot(delta);
+                let motion = match kind {
+                    "Smooth" => avg[i] - *p,
+                    "Flatten" => normal * normal.dot(delta),
+                    "Inflate" => normals[i] * r * 0.16,
+                    "Pinch" => tangent * 0.55,
+                    "Crease" => tangent * 0.38 - normal * (r * 0.09 * w),
+                    _ => normal * r * 0.16,
+                };
+                (motion * w, w)
+            };
+            let (mut change, w) = dab(pt, n);
+            if mirrored {
+                let (second, v) = dab(other, other_n);
+                if v > 0. {
+                    change = (change + second) * (w.max(v) / (w + v));
+                }
+            }
+            *p += change * strength;
         }
     }
     pub fn edges(&self) -> HashMap<[u32; 2], (u32, [u32; 2])> {

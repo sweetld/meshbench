@@ -39,7 +39,16 @@ fn sculpt_and_repair() {
     m.refine(Some((Vec3::Z * 20., 2.)));
     assert!(m.manifold().is_ok());
     let v = m.volume();
-    m.sculpt(Vec3::Z * 20., Vec3::Z, 8., 0.5, "Draw", true);
+    m.sculpt(
+        Vec3::Z * 20.,
+        Vec3::Z,
+        8.,
+        0.5,
+        "Draw",
+        true,
+        &BrushOptions::default(),
+        Vec3::ZERO,
+    );
     assert!(m.volume() > v);
     assert!(m.manifold().is_ok());
     m.f.remove(0);
@@ -149,6 +158,8 @@ fn viewport_stroke_undo() {
     assert_ne!(app.parts[0].mesh.volume(), old.volume());
     app.undo(false);
     assert_eq!(app.parts[0].mesh.volume(), old.volume());
+    assert_eq!(app.parts[0].mesh.f, old.f);
+    assert_eq!(app.parts[0].mesh.p, old.p);
     app.undo(true);
     assert_ne!(app.parts[0].mesh.volume(), old.volume());
 }
@@ -391,4 +402,97 @@ fn region_and_extrusion() {
             .round(),
         18000.
     );
+}
+
+#[test]
+fn mirrored_brush_blends_and_respects_back_faces() {
+    let mut mesh = Mesh {
+        p: vec![Vec3::X, -Vec3::X, Vec3::ZERO],
+        f: vec![],
+    };
+    let options = BrushOptions {
+        mirror: 1,
+        hardness: 0.7,
+        ..Default::default()
+    };
+    mesh.sculpt(
+        Vec3::X,
+        Vec3::Z,
+        2.,
+        1.,
+        "Draw",
+        false,
+        &options,
+        Vec3::ZERO,
+    );
+    for v in mesh.p {
+        assert!((v.z - 0.32).abs() < 1e-5);
+    }
+    let mut mesh = cube();
+    mesh.refine(None);
+    let original = mesh.p.clone();
+    mesh.sculpt(
+        Vec3::Z * 20.,
+        Vec3::Z,
+        30.,
+        0.1,
+        "Draw",
+        false,
+        &BrushOptions {
+            front_only: true,
+            ..Default::default()
+        },
+        Vec3::ZERO,
+    );
+    assert!(mesh
+        .p
+        .iter()
+        .zip(&original)
+        .all(|(after, before)| before.z != 0. || after == before));
+    assert!(mesh.bounds().1.z > 20.);
+}
+#[test]
+fn adaptive_detail_and_brush_shapes() {
+    let mut previous = 0;
+    for detail in 0..3 {
+        let mut m = cube();
+        let center = m.center();
+        m.sculpt(
+            Vec3::Z * 20.,
+            Vec3::Z,
+            16.,
+            0.2,
+            "Crease",
+            true,
+            &BrushOptions {
+                detail,
+                ..Default::default()
+            },
+            center,
+        );
+        assert!(
+            m.f.len() > previous,
+            "detail {detail} yielded {} after {previous}",
+            m.f.len()
+        );
+        assert!(m.volume() < 8000.);
+        assert!(m.manifold().is_ok());
+        assert!(m.edges().values().all(|(count, _)| *count == 2));
+        previous = m.f.len();
+    }
+    let mut m = Mesh {
+        p: vec![Vec3::X],
+        f: vec![],
+    };
+    m.sculpt(
+        Vec3::ZERO,
+        Vec3::Z,
+        2.,
+        1.,
+        "Pinch",
+        false,
+        &BrushOptions::default(),
+        Vec3::ZERO,
+    );
+    assert!(m.p[0].x < 1. && m.p[0].z == 0.);
 }
