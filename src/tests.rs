@@ -89,11 +89,13 @@ fn print_prep() {
     let n = m.f.len();
     m.reduce(0.45).unwrap();
     assert!(m.f.len() < n);
-    let posts = m.supports(3., 0.5, 45.).unwrap();
+    let posts = m.supports(3., 0.5, 45., false).unwrap();
     assert!(posts.volume() > 0.);
     let mut parts = [Part::new("A", m), Part::new("B", cube())];
-    arrange(&mut parts, 3.).unwrap();
-    assert!(parts[0].mesh.bounds().1.x < parts[1].mesh.bounds().0.x)
+    printing::pack(&mut parts, Vec3::splat(220.), 3.).unwrap();
+    let (a, b) = parts[0].mesh.bounds();
+    let (c, d) = parts[1].mesh.bounds();
+    assert!(b.x + 2.99 <= c.x || d.x + 2.99 <= a.x || b.y + 2.99 <= c.y || d.y + 2.99 <= a.y)
 }
 #[test]
 fn camera_projection() {
@@ -540,4 +542,44 @@ fn group_remapping_and_compatibility() {
     part.groups.insert("rim".into(), Arc::new(vec![1, 3, 4, 8]));
     part.remap_removed(&HashSet::from([0, 3, 5]));
     assert_eq!(*part.groups["rim"], vec![0, 2, 5]);
+}
+
+#[test]
+fn print_layers_and_mass() {
+    let m = cube();
+    let ring = printing::section_at(&m, 10.);
+    let perimeter: f32 = ring.iter().map(|[a, b]| a.distance(*b)).sum();
+    assert!((perimeter - 80.).abs() < 0.001);
+    assert!(printing::section_at(&m, 21.).is_empty());
+    let (grams, metres) = printing::filament(m.volume(), 1.24, 1.75);
+    assert!((grams - 9.92).abs() < 0.001 && (metres - 3.326).abs() < 0.01);
+}
+#[test]
+fn custom_plate_is_atomic_and_rotates() {
+    let mut long = cube();
+    long.transform(Mat4::from_scale(Vec3::new(2., 1., 1.)));
+    let mut parts = vec![Part::new("long", long), Part::new("extra", cube())];
+    let original = parts[0].mesh.clone();
+    let bed = Vec3::new(21., 42., 30.);
+    assert!(printing::pack(&mut parts, bed, 3.).is_err());
+    assert!(Arc::ptr_eq(&original, &parts[0].mesh));
+    parts[1].visible = false;
+    printing::pack(&mut parts, bed, 3.).unwrap();
+    let (l, h) = parts[0].mesh.bounds();
+    assert_eq!(h - l, Vec3::new(20., 40., 20.));
+    assert_eq!(l, Vec3::new(-10., -20., 0.));
+    let mut m = (*original).clone();
+    printing::orient_for_bed(&mut m, bed, 45.).unwrap();
+    assert!(m.bounds().0.z.abs() < 0.001);
+    assert!(printing::orient_for_bed(&mut m, Vec3::splat(5.), 45.).is_err());
+}
+#[test]
+fn forked_posts_share_a_trunk() {
+    let mut model = cube();
+    model.transform(Mat4::from_translation(Vec3::Z * 30.));
+    let straight = model.supports(5., 0.5, 45., false).unwrap();
+    let fork = model.supports(5., 0.5, 45., true).unwrap();
+    assert!(fork.volume() > 0. && fork.volume() < straight.volume());
+    assert!(fork.bounds().0.z.abs() < 0.001);
+    assert!(fork.edges().values().all(|e| e.0 == 2));
 }

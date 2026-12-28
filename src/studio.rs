@@ -142,11 +142,22 @@ impl Editor {
             let name = st.name.clone();
             let m = &st.parts[st.index].mesh;
             ui.heading(format!("{} preview", name));
-            ui.label(format!(
-                "{} → {} triangles",
-                self.parts[self.index].mesh.f.len(),
-                m.f.len()
-            ));
+            let supports = matches!(name.as_str(), "Supports" | "Branching supports");
+            if supports {
+                ui.label(format!("{} new support triangles", m.f.len()));
+                ui.label("Apply adds a separate support object. Inspect contacts in a slicer.");
+            } else {
+                ui.label(format!(
+                    "{} → {} triangles",
+                    self.parts[self.index].mesh.f.len(),
+                    m.f.len()
+                ));
+            }
+            if name == "Optimise orientation" {
+                ui.label(
+                    "Centres this part on the bed. Arrange visible parts again to avoid overlap.",
+                );
+            }
             if name == "Bridge" || name == "Repair" {
                 let counts = |mesh: &Mesh| {
                     let edges = mesh.edges();
@@ -164,7 +175,7 @@ impl Editor {
                     ui.colored_label(Color32::DARK_RED, "Open or non-manifold edges remain.");
                 }
             }
-            if self.parts[self.index].groups.len() > st.parts[st.index].groups.len() {
+            if !supports && self.parts[self.index].groups.len() > st.parts[st.index].groups.len() {
                 ui.colored_label(
                     Color32::DARK_RED,
                     "Applying removes face groups that cannot be mapped.",

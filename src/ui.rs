@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.5.2")
+                        RichText::new("MeshBench  0.6.0")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -495,16 +495,27 @@ impl Editor {
             }
             gradient(&p, r);
             if self.grid {
-                for i in -11..=11 {
+                let bed = self.s.bed;
+                let ticks = (bed.x.max(bed.y) / 20.).ceil() as i32;
+                for i in -ticks..=ticks {
                     for dim in [true, false] {
+                        let (limit, span) = if dim {
+                            (bed.x / 2., bed.y / 2.)
+                        } else {
+                            (bed.y / 2., bed.x / 2.)
+                        };
+                        if i.abs() > (limit / 10.).ceil() as i32 {
+                            continue;
+                        }
+                        let pos = (i as f32 * 10.).clamp(-limit, limit);
                         let xy = |v: f32| {
                             if dim {
-                                glam::vec3(i as f32 * 10., v, 0.)
+                                glam::vec3(pos, v, 0.)
                             } else {
-                                glam::vec3(v, i as f32 * 10., 0.)
+                                glam::vec3(v, pos, 0.)
                             }
                         };
-                        let (a, b) = (xy(-110.), xy(110.));
+                        let (a, b) = (xy(-span), xy(span));
                         let mat = self.cam.matrix(r);
                         if mat.project_point3(a).z > 0.
                             && mat.project_point3(b).z > 0.
@@ -1095,7 +1106,7 @@ impl Editor {
                         self.thickness.iter().filter(|&&t| t < self.s.wall).count()
                     ));
                 }
-                ui.label("Samples one inward ray per face. Thin areas are marked in red.");
+                ui.label("One inward ray per face. Red is thin, yellow is at the limit, teal is at least twice the limit. Grey means no hit.");
             }
             "Shaders" => {
                 section(ui, "Lighting");
@@ -1131,18 +1142,61 @@ impl Editor {
                 ui.checkbox(&mut self.wire, "Wireframe");
             }
             "Print" => {
-                section(ui, "Build plate");
-                ui.label("220 × 220 mm");
-                ops!("Drop to bed", "Minimise height");
-                number(ui, "Spacing", &mut self.s.gap, 0.5..=100.);
-                ops!("Arrange");
-                section(ui, "Vertical supports");
-                number(ui, "Post radius", &mut self.s.post, 0.1..=50.);
-                number(ui, "Angle", &mut self.s.angle, 1.0..=90.);
-                ops!("Supports");
-                ui.label(
-                    "Experimental straight posts. Inspect contact and clearances in your slicer.",
-                );
+                ui.set_width(232.);
+                ui.horizontal_wrapped(|ui| {
+                    for (i, n) in ["Bed", "Supports", "Layers", "Material"].iter().enumerate() {
+                        ui.selectable_value(&mut self.print_view.tab, i, *n);
+                    }
+                });
+                ui.separator();
+                match self.print_view.tab {
+                    0 => {
+                        section(ui, "Printer presets · mm");
+                        ui.horizontal_wrapped(|ui| {
+                            for (name, x, z) in [
+                                ("Mini", 180., 180.),
+                                ("Standard", 220., 250.),
+                                ("Large", 300., 400.),
+                            ] {
+                                if ui.button(name).clicked() {
+                                    self.s.bed = Vec3::new(x, x, z);
+                                }
+                            }
+                        });
+                        number(ui, "Width", &mut self.s.bed.x, 10.0..=2000.);
+                        number(ui, "Depth", &mut self.s.bed.y, 10.0..=2000.);
+                        number(ui, "Height", &mut self.s.bed.z, 10.0..=2000.);
+                        section(ui, "Active object");
+                        ops!("Drop to bed", "Minimise height");
+                        number(ui, "Angle (°)", &mut self.s.angle, 1.0..=90.);
+                        if button(ui, "Preview best orientation") {
+                            self.start("Optimise orientation");
+                        }
+                        ui.label("Tests six directions for bed contact and overhangs.");
+                        section(ui, "All visible objects");
+                        number(ui, "Gap (mm)", &mut self.s.gap, 0.5..=100.);
+                        if button(ui, "Arrange on bed") {
+                            self.start("Arrange");
+                        }
+                        ui.label("May turn parts 90°. Arrange before generating supports.");
+                    }
+                    1 => {
+                        section(ui, "Active object");
+                        number(ui, "Spacing", &mut self.s.gap, 0.5..=100.);
+                        number(ui, "Post radius", &mut self.s.post, 0.1..=50.);
+                        number(ui, "Angle (°)", &mut self.s.angle, 1.0..=90.);
+                        if button(ui, "Preview posts") {
+                            self.start("Supports");
+                        }
+                        if button(ui, "Preview branches") {
+                            self.start("Branching supports");
+                        }
+                        ui.label("Experimental. Pairs nearby tips where possible. Check overlaps, clearances and contact in your slicer.");
+                    }
+                    2 => self.print_view.layers(ui, &self.parts[self.index].mesh),
+                    _ => self.print_view.estimate(ui, &self.parts[self.index].mesh),
+                }
+                ui.separator();
                 if button(ui, "Export visible") {
                     self.dialog("Export visible")
                 }
@@ -1221,7 +1275,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.2");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.6.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

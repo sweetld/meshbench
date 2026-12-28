@@ -665,26 +665,73 @@ impl Mesh {
             inner
         }))
     }
-    pub fn supports(&self, spacing: f32, r: f32, angle: f32) -> Result<Self> {
+    pub fn supports(&self, spacing: f32, r: f32, angle: f32, branch: bool) -> Result<Self> {
         let (l, h) = self.bounds();
         let size = (h - l) / spacing;
-        if size.x.ceil() * size.y.ceil() > 20000. {
-            return Err("Increase post spacing".into());
+        if size.x.ceil() * size.y.ceil() > 20000. || spacing <= 2. * r {
+            return Err(
+                "Increase spacing above twice the post radius and reduce the number of posts."
+                    .into(),
+            );
         }
         let tree = Bvh::build(self);
         let mut result = Mesh::default();
+        let mut rod = |from: Vec3, to: Vec3, radius: f32| {
+            let d = to - from;
+            let mut m = Mesh::from(Solid::cylinder(
+                d.length() as f64,
+                radius as f64,
+                radius as f64,
+                12,
+                false,
+            ));
+            m.transform(
+                Mat4::from_translation(from)
+                    * Mat4::from_quat(Quat::from_rotation_arc(Vec3::Z, d.normalize())),
+            );
+            result.append(&m);
+        };
         for i in 0..size.x.ceil() as usize {
+            let mut pending: Option<Vec3> = None;
             for j in 0..size.y.ceil() as usize {
                 let x = l.x + (i as f32 + 0.5) * spacing;
                 let y = l.y + (j as f32 + 0.5) * spacing;
-                if let Some((t, k)) = tree.hit(self, vec3(x, y, -0.01), Vec3::Z) {
-                    if t > 0.2 && self.normal(k).normalize_or_zero().z < -angle.to_radians().cos() {
-                        result.append(&Self::from(
-                            Solid::cylinder((t - 0.01) as f64, r as f64, r as f64, 12, false)
-                                .translate(x as f64, y as f64, 0.),
-                        ))
-                    }
+                let Some((t, k)) = tree.hit(self, vec3(x, y, -0.01), Vec3::Z) else {
+                    continue;
+                };
+                if t <= 0.2 || self.normal(k).normalize_or_zero().z >= -angle.to_radians().cos() {
+                    continue;
                 }
+                let tip = vec3(x, y, t - 0.01);
+                if !branch {
+                    rod(vec3(x, y, 0.), tip, r);
+                    continue;
+                }
+                if let Some(prev) = pending.take() {
+                    let fork = vec3(x, (prev.y + y) * 0.5, prev.z.min(tip.z) - spacing);
+                    let foot = vec3(x, fork.y, 0.);
+                    let clear = |a: Vec3, b: Vec3| {
+                        tree.hit(self, a, (b - a).normalize())
+                            .is_none_or(|(dist, _)| dist >= (b - a).length() - 0.001)
+                    };
+                    if y - prev.y < 1.1 * spacing
+                        && fork.z > 2. * r
+                        && clear(foot - Vec3::Z * 0.01, fork)
+                        && clear(fork, prev)
+                        && clear(fork, tip)
+                    {
+                        rod(foot, fork + Vec3::Z * r * 0.5, r * 1.25);
+                        for end in [prev, tip] {
+                            rod(fork, end, r);
+                        }
+                        continue;
+                    }
+                    rod(vec3(prev.x, prev.y, 0.), prev, r);
+                }
+                pending = Some(tip);
+            }
+            if let Some(end) = pending {
+                rod(vec3(end.x, end.y, 0.), end, r)
             }
         }
         if result.f.is_empty() {
@@ -705,26 +752,6 @@ impl Mesh {
         self.transform(best.1)
     }
 }
-pub fn arrange(parts: &mut [Part], gap: f32) -> Result<()> {
-    let (mut x, mut y, mut depth) = (-110., -110., 0f32);
-    for obj in parts.iter_mut().filter(|p| p.visible) {
-        let (l, h) = obj.mesh.bounds();
-        let d = h - l;
-        if x + d.x > 110. {
-            x = -110.;
-            y += depth + gap;
-            depth = 0.
-        }
-        if d.x > 220. || y + d.y > 110. {
-            return Err("Parts exceed the 220 mm bed".into());
-        }
-        Arc::make_mut(&mut obj.mesh).transform(Mat4::from_translation(vec3(x, y, 0.) - l));
-        x += d.x + gap;
-        depth = depth.max(d.y)
-    }
-    Ok(())
-}
-
 impl Mesh {
     // Traverse shared edges, never a single shared corner.
     pub fn region(&self, seed: usize, flat: bool) -> HashSet<usize> {

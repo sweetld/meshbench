@@ -16,7 +16,7 @@ Orientation cube, floating tools, rotation and scale handles, live cutting plane
 Remaining geometry work includes GPU brush evaluation with CPU fallback, adaptive edge collapse, remeshing, unequal-rim bridging and more robust handling of self-intersections and booleans.
 
 ## 0.6 — printing
-Branching supports, improved packing and orientation, thickness heatmaps, slicing previews, printer profiles and material estimates.
+0.6.0 adds configurable bed presets, packing and orientation, experimental paired branches, thickness heatmaps, cross-section previews and solid-fill material estimates. Follow up with persistent custom profiles, multi-object clearance checks and support interfaces.
 
 ## 1.0 — release
 Stress testing and benchmarks, user manual, signed packages and an optional user-initiated update check. Preserve offline operation and avoid telemetry.

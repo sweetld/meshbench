@@ -3,6 +3,7 @@ mod files;
 mod gpu;
 mod history;
 mod mesh;
+mod printing;
 mod recovery;
 mod studio;
 mod ui;
@@ -56,6 +57,7 @@ struct Settings {
     res: f32,
     ratio: f32,
     angle: f32,
+    bed: Vec3,
     gap: f32,
     post: f32,
     depth: f32,
@@ -108,6 +110,7 @@ struct Editor {
     wire: bool,
     browser: bool,
     stroke: bool,
+    print_view: printing::PrintView,
     brush_options: BrushOptions,
     stroke_center: Vec3,
     edited: bool,
@@ -157,6 +160,7 @@ impl Editor {
                 res: 64.,
                 ratio: 0.5,
                 angle: 45.,
+                bed: Vec3::new(220., 220., 250.),
                 gap: 8.,
                 post: 1.,
                 depth: 8.,
@@ -174,6 +178,7 @@ impl Editor {
             wire: false,
             browser: true,
             stroke: false,
+            print_view: Default::default(),
             brush_options: BrushOptions::default(),
             stroke_center: Vec3::ZERO,
             edited: false,
@@ -229,6 +234,7 @@ impl Editor {
         self.message.clear()
     }
     fn invalidate(&mut self) {
+        self.print_view.clear();
         self.buffers = None;
         self.stats = None;
         self.tree = None;
@@ -532,12 +538,14 @@ impl Editor {
                     }
                     "Minimise height" => out.orient(),
                     "Arrange" => {
-                        arrange(&mut parts, s.gap)?;
+                        printing::pack(&mut parts, s.bed, s.gap)?;
                         return Ok(JobResult::Scene(parts, i));
                     }
-                    "Supports" => {
-                        let posts = m.supports(s.gap, s.post, s.angle)?;
-                        parts.push(Part::new("Support posts", posts));
+                    "Optimise orientation" => printing::orient_for_bed(&mut out, s.bed, s.angle)?,
+                    "Supports" | "Branching supports" => {
+                        let posts =
+                            m.supports(s.gap, s.post, s.angle, name == "Branching supports")?;
+                        parts.push(Part::new(name, posts));
                         let idx = parts.len() - 1;
                         return Ok(JobResult::Scene(parts, idx));
                     }
@@ -576,6 +584,9 @@ impl Editor {
                                     | "Extrude"
                                     | "Repair"
                                     | "Bridge"
+                                    | "Optimise orientation"
+                                    | "Supports"
+                                    | "Branching supports"
                                     | "Union"
                                     | "Subtract"
                                     | "Intersect"

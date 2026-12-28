@@ -1,6 +1,14 @@
-# MeshBench Rust 0.5.2
+# MeshBench Rust 0.6.0
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## Changes in 0.6.0
+
+* **Print → Bed** offers three generic printer sizes and editable width, depth and height in millimetres. Settings last for this session. Preview best orientation checks six directions for support demand and bed contact. It centres the active object. Arrange on bed packs visible parts by footprint, tries quarter turns and centres the result. It can miss valid layouts. A failed layout leaves the scene unchanged.
+* **Print → Supports** previews vertical posts or paired branches for bed-accessible overhangs. Arrange first. Apply creates a separate object. The experimental branches use centreline checks against the active mesh. They can overlap other geometry and have no detachable interface. Check the combined export in your slicer.
+* **Print → Layers** displays horizontal contours for the active object, starting at its base. Choose layer height, then scrub or step through layers. This viewer does not generate toolpaths or G-code.
+* **Print → Material** estimates mass and filament length from signed mesh volume, nominal density and diameter. Use a closed, consistently wound object. The estimate assumes solid fill and excludes separate supports, waste and purge material. Actual consumption depends on slicer settings.
+* **Analysis → Thickness** colours samples red through yellow to teal relative to the chosen wall limit. Grey indicates a missing sample.
 
 ## Changes in 0.5.2
 
@@ -48,13 +56,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.5.2_amd64.deb
+    sudo apt install ./meshbench-rs_0.6.0_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.5.2-x86_64.AppImage
-    ./MeshBench-0.5.2-x86_64.AppImage
+    chmod +x MeshBench-0.6.0-x86_64.AppImage
+    ./MeshBench-0.6.0-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 
@@ -66,7 +74,7 @@ If FUSE is unavailable, add --appimage-extract-and-run before any file argument.
 * Select and Sculpt use the left mouse. Shift reverses the stroke. The spherical brush can affect both sides of a thin surface. Select → Extract copy duplicates the selected faces. Delete removes selected faces or the active object if nothing is selected. Esc exits the tool. Ctrl+Z and Ctrl+Shift+Z undo and redo up to 20 scene edits.
 * Add shapes using Meshmix. Edit previews movement, rotation and uniform or per-axis scaling. Drag the coloured arrow tips or click numeric values to type. Apply transform commits. Reset discards the preview. Apply changes before switching tool, selecting another part, exporting or saving. Running another geometry operation commits the transform. Plane cut can retain either side of a world-axis plane. For Subtract, the active object is the target. Booleans consume both input objects. They need closed, consistently oriented surfaces.
 * Subdivide adds vertices. Reduce uses a target percentage to retain. Repair welds exact duplicates, drops duplicate faces, closes simple boundary loops with triangle fans and corrects a globally reversed winding. Inspect after repair. Non-planar or complex holes and self-intersections can give poor results. Make solid and Hollow approximate the interior by sampling a signed distance field. Raise resolution for small details. Drain hole bores upwards from the centre of the bottom bounding face.
-* Analysis reports edge counts and signed volume. Thickness samples inward along face normals. Red highlights samples below the threshold or downward overhangs, depending on mode. This is an estimate. The Print panel can orient a part for minimum axis-aligned height and arrange visible objects in rows on a 220 mm bed. Supports are experimental independent vertical posts. Inspect the exported result in a slicer before printing.
+* Analysis reports edge counts and signed volume. Thickness samples one inward ray per triangle and may miss thin spots. Inspect exported geometry in a slicer before printing.
 
 ## Implementation and limits
 

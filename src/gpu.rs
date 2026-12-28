@@ -137,10 +137,18 @@ impl Gpu {
                         [0.56, 0.63, 0.70]
                     } else if sel.contains(&i) {
                         [1., 0.48, 0.06]
-                    } else if angle.is_some_and(|a| n.z < -a.to_radians().cos())
-                        || thick.get(i).is_some_and(|&t| t < wall)
-                    {
+                    } else if angle.is_some_and(|a| n.z < -a.to_radians().cos()) {
                         [1., 0.21, 0.12]
+                    } else if let Some(&t) = thick.get(i) {
+                        let ratio = t / wall;
+                        if !ratio.is_finite() {
+                            [0.5, 0.5, 0.5]
+                        } else if ratio < 1. {
+                            [1., 0.06 + 0.72 * ratio, 0.08]
+                        } else {
+                            let a = (ratio - 1.).min(1.);
+                            [1. - 0.95 * a, 0.78, 0.08 + 0.6 * a]
+                        }
                     } else {
                         colour
                     };
