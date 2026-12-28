@@ -21,5 +21,8 @@ Remaining geometry work includes adaptive edge collapse, remeshing, unequal-rim 
 ## 0.7 — performance and preferences
 Optional GPU brush deformation with CPU fallback, indexed brush selection, selection outlines, persistent preferences and error-limited reduction. Follow up with hardware benchmarks, fewer GPU transfers and large-project profiling.
 
+## 0.8 — surface editing
+Target-length refinement for closed solids, size-limited hole filling, optional Boolean input repair and retention of the second operand. Spatially filtered deformation for four brushes and reduced temporary mesh allocation. Follow up with hardware measurements and handling of self-intersecting inputs.
+
 ## 1.0 — release
 Stress testing and benchmarks, user manual, signed packages and an optional user-initiated update check. Preserve offline operation and avoid telemetry.

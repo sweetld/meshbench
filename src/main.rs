@@ -57,6 +57,11 @@ struct Settings {
     plane: f32,
     wall: f32,
     res: f32,
+    keep_other: bool,
+    repair_inputs: bool,
+    edge_length: f32,
+    hole_limit: bool,
+    hole_span: f32,
     ratio: f32,
     limit_error: bool,
     tolerance: f32,
@@ -165,6 +170,11 @@ impl Editor {
                 plane: 0.,
                 wall: 2.,
                 res: 64.,
+                keep_other: false,
+                repair_inputs: false,
+                edge_length: 5.,
+                hole_limit: false,
+                hole_span: 5.,
                 ratio: 0.5,
                 limit_error: false,
                 tolerance: 0.1,
@@ -450,7 +460,20 @@ impl Editor {
                 if name == "Thickness" {
                     return Ok(JobResult::Thickness(m.measure(&progress, &cancel)));
                 }
-                let mut out = (**m).clone();
+                // Allocate a private copy only for operations that edit it in place.
+                let mut out = match name {
+                    "Append"
+                    | "Mirror"
+                    | "Subdivide"
+                    | "Reduce"
+                    | "Smooth"
+                    | "Flip normals"
+                    | "Repair"
+                    | "Drop to bed"
+                    | "Minimise height"
+                    | "Optimise orientation" => (**m).clone(),
+                    _ => Mesh::default(),
+                };
                 let mut j = i;
                 match name {
                     "Union" | "Subtract" | "Intersect" | "Append" => {
@@ -461,12 +484,21 @@ impl Editor {
                         if name == "Append" {
                             out.append(other)
                         } else {
-                            let (a, b) = (m.manifold()?, other.manifold()?);
+                            let (a, b) = (
+                                m.boolean_input(s.repair_inputs, "Target")?,
+                                other.boolean_input(s.repair_inputs, "Second object")?,
+                            );
                             out = Mesh::from(match name {
                                 "Union" => a.union(&b),
                                 "Subtract" => a.difference(&b),
                                 _ => a.intersection(&b),
-                            })
+                            });
+                            if out.f.is_empty() {
+                                return Err(
+                                    "Boolean result is empty. Check overlap and operand order."
+                                        .into(),
+                                );
+                            }
                         }
                         if name == "Append" {
                             let offset = m.f.len();
@@ -483,9 +515,13 @@ impl Editor {
                                 );
                             }
                         }
-                        parts.remove(s.other);
-                        if s.other < i {
-                            j -= 1
+                        if s.keep_other && name != "Append" {
+                            parts[s.other].visible = false;
+                        } else {
+                            parts.remove(s.other);
+                            if s.other < i {
+                                j -= 1
+                            }
                         }
                     }
                     "Extrude" => {
@@ -527,7 +563,12 @@ impl Editor {
                     }
                     "Smooth" => out.smooth(),
                     "Flip normals" => out.flip(),
-                    "Repair" => out.repair(),
+                    "Repair" => out.repair_limited(if s.hole_limit {
+                        s.hole_span
+                    } else {
+                        f32::INFINITY
+                    }),
+                    "Remesh" => out = m.remesh(s.edge_length)?,
                     "Bridge" => out = m.bridge(bridge.as_ref().unwrap())?,
                     "Largest shell" => {
                         out = Mesh::from(
@@ -605,6 +646,8 @@ impl Editor {
                                     | "Plane cut"
                                     | "Extrude"
                                     | "Repair"
+                                    | "Remesh"
+                                    | "Make solid"
                                     | "Bridge"
                                     | "Optimise orientation"
                                     | "Supports"

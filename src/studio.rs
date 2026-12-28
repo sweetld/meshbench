@@ -158,7 +158,14 @@ impl Editor {
                     "Centres this part on the bed. Arrange visible parts again to avoid overlap.",
                 );
             }
-            if name == "Bridge" || name == "Repair" {
+            if matches!(name.as_str(), "Subtract" | "Union" | "Intersect") {
+                ui.label(if self.s.keep_other {
+                    "Apply keeps the second object hidden. Show it again in Object Browser."
+                } else {
+                    "Apply replaces both objects."
+                });
+            }
+            if matches!(name.as_str(), "Bridge" | "Repair" | "Remesh" | "Make solid") {
                 let counts = |mesh: &Mesh| {
                     let edges = mesh.edges();
                     (
@@ -384,7 +391,9 @@ impl Editor {
                             }
                         }
                     });
-                ui.label("Subtract removes the second object’s volume from the target. Apply replaces both objects.");
+                ui.label("Subtract cuts the second object out of the target.");
+                ui.checkbox(&mut self.s.keep_other, "Keep second object hidden");
+                ui.checkbox(&mut self.s.repair_inputs,"Repair invalid inputs").on_hover_text("Attempts to close holes on temporary copies. Inspect the preview carefully.");
                 for (n, h) in [
                     ("Subtract", "Carve the second object out of the target"),
                     ("Union", "Fuse the two solids"),
@@ -481,27 +490,59 @@ impl Editor {
                 }
             }
             _ => {
-                ui.heading("Surface tools");
-                ui.label("Repair shows a preview. Other tools apply immediately.");
+                ui.heading("Repair and remesh");
+                ui.checkbox(&mut self.s.hole_limit, "Limit hole filling");
+                if self.s.hole_limit {
+                    ui.add(
+                        DragValue::new(&mut self.s.hole_span)
+                            .range(0.0..=100000.)
+                            .speed(0.1)
+                            .suffix(" mm"),
+                    );
+                    ui.label("Maximum bounding box diagonal. Zero preserves openings.");
+                }
+                if action(
+                    ui,
+                    "Preview repair",
+                    "Correct winding and weld duplicate points",
+                ) {
+                    self.start("Repair");
+                }
+                ui.separator();
+                ui.label("Target edge length");
+                ui.add(
+                    DragValue::new(&mut self.s.edge_length)
+                        .range(0.01..=100000.)
+                        .speed(0.1)
+                        .suffix(" mm"),
+                );
+                if action(
+                    ui,
+                    "Preview remesh",
+                    "Rebuild a closed solid with finer triangles",
+                ) {
+                    self.start("Remesh");
+                }
+                ui.label("For sculpting, try an edge length around a third of the brush radius.");
+                ui.separator();
+                ui.add(
+                    Slider::new(&mut self.s.res, 16.0..=192.)
+                        .integer()
+                        .text("Resolution"),
+                );
+                if ui.button("Preview Make solid").clicked() {
+                    self.start("Make solid");
+                }
+                ui.separator();
+                ui.label("Immediate edits · Ctrl+Z to undo");
                 for (n, h) in [
-                    (
-                        "Repair",
-                        "Weld duplicate points and patch simple boundary loops",
-                    ),
                     ("Flip normals", "Reverse all triangle windings"),
                     ("Subdivide", "Add triangles for finer sculpting"),
                     ("Smooth", "Relax surface noise"),
                     ("Largest shell", "Keep the largest closed component"),
-                    (
-                        "Make solid",
-                        "Reconstruct the interior at the Hollow tab resolution",
-                    ),
                 ] {
                     if ui
-                        .add_sized(
-                            [216., 28.],
-                            Button::new(if n == "Repair" { "Preview repair" } else { n }),
-                        )
+                        .add_sized([216., 28.], Button::new(n))
                         .on_hover_text(h)
                         .clicked()
                     {

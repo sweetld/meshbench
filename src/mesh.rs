@@ -445,6 +445,9 @@ impl Mesh {
             .sum()
     }
     pub fn repair(&mut self) {
+        self.repair_limited(f32::INFINITY);
+    }
+    pub fn repair_limited(&mut self, max_span: f32) {
         let mut map = HashMap::new();
         let remap: Vec<_> = self
             .p
@@ -478,7 +481,8 @@ impl Mesh {
             let mut path = vec![start];
             while let Some(x) = next.remove(path.last().unwrap()) {
                 if x == start {
-                    if path.len() >= 3 {
+                    let (lo, hi) = bounds(path.iter().map(|&v| self.p[v as usize]));
+                    if path.len() >= 3 && (hi - lo).length() <= max_span {
                         let c = path.iter().map(|&i| self.p[i as usize]).sum::<Vec3>()
                             / path.len() as f32;
                         let j = self.p.len() as u32;
@@ -1021,5 +1025,107 @@ impl Part {
             );
             !ids.is_empty()
         });
+    }
+}
+
+impl Mesh {
+    pub fn remesh(&self, length: f32) -> Result<Self> {
+        if !length.is_finite() || length <= 0. {
+            return Err("Choose a positive edge length".into());
+        }
+        // Remove redundant coplanar edges before refinement. Estimate from
+        // the longest edge per triangle, including skinny triangles.
+        let base = Self::from(self.manifold()?.simplify(0.));
+        base.check()?;
+        let mut budget = 0.;
+        for i in 0..base.f.len() {
+            let [a, b, c] = base.tri(i);
+            let segments = (a.distance(b).max(b.distance(c)).max(c.distance(a)) / length)
+                .ceil()
+                .max(1.);
+            budget += segments * segments;
+            if budget > 3_000_000. {
+                return Err(
+                    "Estimated remesh exceeds 3 million triangles. Increase edge length.".into(),
+                );
+            }
+        }
+        let result = Self::from(base.manifold()?.refine_to_length(length as f64));
+        result.check()?;
+        result.manifold()?;
+        Ok(result)
+    }
+    pub fn boolean_input(&self, repair: bool, label: &str) -> Result<Solid> {
+        if let Ok(s) = self.manifold() {
+            return Ok(s);
+        }
+        if !repair {
+            return Err(format!(
+                "{label} is not a closed solid. Try Repair inputs or inspect it in Analysis."
+            ));
+        }
+        let mut temp = self.clone();
+        temp.repair();
+        temp.check()?;
+        temp.manifold()
+            .map_err(|_| format!("{label} still has invalid edges after repair. Try Make solid."))
+    }
+}
+
+impl Mesh {
+    /// For fixed-topology brushes that need no neighbours, stage only the
+    /// vertices under either footprint. The picking tree is from this sample.
+    pub fn sculpt_indexed(
+        &mut self,
+        tree: &Bvh,
+        pt: Vec3,
+        n: Vec3,
+        r: f32,
+        strength: f32,
+        kind: &str,
+        adaptive: bool,
+        options: &BrushOptions,
+        center: Vec3,
+    ) -> (bool, usize) {
+        if adaptive
+            || options.front_only
+            || matches!(kind, "Smooth" | "Inflate")
+            || self.p.len() < 4096
+        {
+            return self.sculpt(pt, n, r, strength, kind, adaptive, options, center);
+        }
+        let mut faces = Vec::new();
+        tree.near(pt, r, &mut faces);
+        let mut other = pt;
+        if options.mirror > 0 {
+            let axis = options.mirror - 1;
+            other[axis] = center[axis] - (pt[axis] - center[axis]);
+            tree.near(other, r, &mut faces);
+        }
+        if faces.len() > self.f.len() / 3 {
+            return self.sculpt(pt, n, r, strength, kind, false, options, center);
+        }
+        let mut ids: Vec<_> = faces
+            .into_iter()
+            .flat_map(|i| self.f[i])
+            .filter(|&k| {
+                let p = self.p[k as usize];
+                p.distance_squared(pt) <= r * r || p.distance_squared(other) <= r * r
+            })
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return (false, 0);
+        }
+        let mut local = Mesh {
+            p: ids.iter().map(|&k| self.p[k as usize]).collect(),
+            f: Vec::new(),
+        };
+        let result = local.sculpt(pt, n, r, strength, kind, false, options, center);
+        for (k, v) in ids.into_iter().zip(local.p) {
+            self.p[k as usize] = v;
+        }
+        result
     }
 }

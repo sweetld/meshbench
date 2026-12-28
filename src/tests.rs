@@ -381,6 +381,18 @@ fn staged_edits() {
     a.add(Part::new("B", b));
     a.edit_tab(2);
     a.s.other = 0;
+    a.s.keep_other = true;
+    stage(&mut a, "Subtract");
+    assert!(a.parts[0].visible);
+    assert!(!a.shown().0[0].visible);
+    a.apply();
+    assert_eq!(a.parts.len(), 2);
+    assert!(!a.parts[0].visible);
+    a.undo(false);
+    assert!(a.parts[0].visible);
+    a.edit_tab(2);
+    a.s.other = 0;
+    a.s.keep_other = false;
     stage(&mut a, "Subtract");
     assert_eq!(a.parts.len(), 2);
     assert_eq!(volume(&a), 4000.);
@@ -709,4 +721,55 @@ fn sparse_roof_draw() {
     assert!(draw(&mut m, true).1 > 0);
     assert!(m.bounds().1.z > 2150.35);
     assert!(m.manifold().is_ok());
+}
+
+#[test]
+fn sized_repair_and_boolean_retry() {
+    let mut open = cube();
+    open.f.remove(0);
+    assert!(open.boolean_input(false, "Test").is_err());
+    let mut keep = open.clone();
+    keep.repair_limited(5.);
+    assert!(keep.manifold().is_err());
+    let mut closed = open.clone();
+    closed.repair_limited(30.);
+    assert_eq!(closed.manifold().unwrap().volume().round(), 8000.);
+    assert_eq!(
+        open.boolean_input(true, "Test").unwrap().volume().round(),
+        8000.
+    );
+    assert_eq!(open.f.len(), 11);
+}
+#[test]
+fn remesh_preserves_block_and_checks_budget() {
+    let m = cube();
+    let dense = m.remesh(3.).unwrap();
+    assert!(dense.f.len() > m.f.len());
+    assert_eq!(dense.manifold().unwrap().volume().round(), 8000.);
+    assert!(dense.edges().values().all(|e| e.0 == 2));
+    assert!(m.remesh(0.001).is_err());
+    assert!(Mesh::primitive("Cube", 2150.).remesh(35.).unwrap().f.len() > 10000);
+}
+
+#[test]
+fn indexed_mirrored_deformation_matches_full_mesh() {
+    let original = Mesh::vase();
+    let tree = Bvh::build(&original);
+    let center = original.center();
+    for kind in ["Draw", "Flatten", "Pinch", "Crease"] {
+        let mut full = original.clone();
+        let mut indexed = original.clone();
+        let options = BrushOptions {
+            mirror: 1,
+            ..Default::default()
+        };
+        let p = original.p[440] + Vec3::Z * 0.3;
+        let expected = full.sculpt(p, Vec3::Z, 4., 0.6, kind, false, &options, center);
+        assert!(expected.1 > 0);
+        assert_eq!(
+            expected,
+            indexed.sculpt_indexed(&tree, p, Vec3::Z, 4., 0.6, kind, false, &options, center)
+        );
+        assert_eq!(full.p, indexed.p);
+    }
 }

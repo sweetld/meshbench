@@ -28,6 +28,7 @@ pub fn run(args: &[PathBuf]) {
             }
             if name == "Edit" {
                 match args.get(2).and_then(|s| s.to_str()) {
+                    Some("repair") => app.edit_tab(5),
                     Some("cut") => app.edit_tab(1),
                     Some("rotate") => app.studio.mode = 1,
                     Some("reduce") => app.edit_tab(3),
