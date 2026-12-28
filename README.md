@@ -1,6 +1,13 @@
-# MeshBench Rust 0.4.2
+# MeshBench Rust 0.5.0
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## Changes in 0.5.0
+
+* **Select → Flat face** picks connected triangles with nearly matching normals. **Shell** follows shared edges. Click to add regions and Shift-click to remove them.
+* **Extrude outwards** moves the selected patch along its area-weighted normal and fills its outline with side walls. Try a 20 mm Meshmix cube. Click the top in Flat face mode and preview a 5 mm extrusion. The height should become 25 mm. Cancel keeps the selection. Apply commits one undoable edit.
+* Use a closed solid and select faces that point in a common direction. The topology check cannot rule out self-intersections. Inspect the preview before applying. Region selection builds an adjacency map on click, which can pause on very large meshes.
+* **Edit → Transform → Move** offers incremental snapping for arrow drags. Enter the step in mm. Numeric fields still allow exact offsets. Centre on bed moves the bottom to Z = 0 and centres X and Y. With two or more objects, choose a reference and match the minimum, centre or maximum of its bounding box on each axis. Apply transform to commit.
 
 ## Changes in 0.4
 
@@ -26,13 +33,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.4.2_amd64.deb
+    sudo apt install ./meshbench-rs_0.5.0_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.4.2-x86_64.AppImage
-    ./MeshBench-0.4.2-x86_64.AppImage
+    chmod +x MeshBench-0.5.0-x86_64.AppImage
+    ./MeshBench-0.5.0-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 

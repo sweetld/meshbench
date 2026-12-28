@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.4.2")
+                        RichText::new("MeshBench  0.5.0")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -573,7 +573,9 @@ impl Editor {
             self.show_handles(r, p);
         }
         self.cube(ctx, r);
-        if self.tool == "Sculpt" || self.tool == "Select" {
+        if self.studio.stage.is_none()
+            && (self.tool == "Sculpt" || (self.tool == "Select" && self.studio.selection_mode == 0))
+        {
             if let Some(pt) = self.hover_hit {
                 let c = self.cam.screen(r, pt);
                 let radius = self.s.radius * r.height() / self.cam.span;
@@ -733,6 +735,7 @@ impl Editor {
         });
         self.cam.span = (self.cam.span * (-zoom * 0.003).exp()).clamp(0.01, 1e6);
         if press && self.tool == "Edit" && !self.parts.is_empty() {
+            self.studio.remainder = 0.;
             self.gizmo = self.handle_hit(r, pos);
         }
         if middle || left && ctrl {
@@ -749,7 +752,7 @@ impl Editor {
             }
             return;
         }
-        let brush = self.tool == "Sculpt" || self.tool == "Select";
+        let brush = self.studio.stage.is_none() && (self.tool == "Sculpt" || self.tool == "Select");
         if right || left && !brush {
             self.cam.yaw -= delta.x * 0.008;
             self.cam.tilt = (self.cam.tilt + delta.y * 0.008).clamp(-1.5706, 1.5706);
@@ -775,6 +778,18 @@ impl Editor {
         }
         self.last = Some(pos);
         if self.tool == "Select" {
+            if self.studio.selection_mode != 0 {
+                if press {
+                    let region = m.region(i, self.studio.selection_mode == 1);
+                    if shift {
+                        self.selected.retain(|k| !region.contains(k));
+                    } else {
+                        self.selected.extend(region);
+                    }
+                    self.buffers = None;
+                }
+                return;
+            }
             for j in 0..m.f.len() {
                 let [a, b, c] = m.tri(j);
                 if j == i || ((a + b + c) / 3.).distance(pt) < self.s.radius {
@@ -830,8 +845,19 @@ impl Editor {
             ui.label("Import or add a mesh first.");
             return;
         }
+        if self.studio.stage.is_some() {
+            self.operation_panel(ui);
+            return;
+        }
         match self.tool {
             "Select" | "Sculpt" => {
+                if self.tool == "Select" {
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, label) in ["Brush", "Flat face", "Shell"].iter().enumerate() {
+                            ui.selectable_value(&mut self.studio.selection_mode, i, *label);
+                        }
+                    });
+                }
                 if self.tool == "Sculpt" {
                     section(ui, "Brush");
                     ui.horizontal_wrapped(|ui| {
@@ -840,12 +866,14 @@ impl Editor {
                         }
                     });
                 }
-                section(ui, "Size and falloff");
-                ui.add(
-                    Slider::new(&mut self.s.radius, 0.05..=150.)
-                        .logarithmic(true)
-                        .text("mm"),
-                );
+                if self.tool == "Sculpt" || self.studio.selection_mode == 0 {
+                    section(ui, "Brush radius");
+                    ui.add(
+                        Slider::new(&mut self.s.radius, 0.05..=150.)
+                            .logarithmic(true)
+                            .text("mm"),
+                    );
+                }
                 if self.tool == "Select" {
                     ui.label(format!("{} faces selected", self.selected.len()));
                     let n = self.parts[self.index].mesh.f.len();
@@ -861,6 +889,21 @@ impl Editor {
                         self.selected.clear();
                         self.buffers = None
                     }
+                    section(ui, "Extrude outwards");
+                    ui.add(
+                        DragValue::new(&mut self.studio.distance)
+                            .range(0.01..=10000.)
+                            .speed(0.1)
+                            .suffix(" mm"),
+                    );
+                    if ui
+                        .add_enabled(!self.selected.is_empty(), Button::new("Preview extrusion"))
+                        .clicked()
+                    {
+                        self.start("Extrude");
+                    }
+                    ui.label("Use a patch on a closed solid. Check for overlaps before applying.");
+                    ui.separator();
                     if button(ui, "Extract copy") && !self.selected.is_empty() {
                         self.studio.sample = false;
                         self.add(Part::new(
@@ -877,7 +920,13 @@ impl Editor {
                     ui.checkbox(&mut self.s.adaptive, "Local subdivision");
                 }
                 ui.separator();
-                ui.label("Drag to paint. Hold Shift to reverse. Right drag rotates the view.");
+                ui.label(
+                    if self.tool == "Select" && self.studio.selection_mode != 0 {
+                        "Click to add. Shift-click to remove a region."
+                    } else {
+                        "Drag to paint. Hold Shift to reverse. Right drag rotates the view."
+                    },
+                );
             }
             "Edit" => self.operation_panel(ui),
             "Analysis" => {
@@ -1048,7 +1097,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.4.2");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

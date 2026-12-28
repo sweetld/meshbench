@@ -15,6 +15,11 @@ pub struct Studio {
     pub shadows: bool,
     pub gloss: f32,
     pub floating: bool,
+    pub selection_mode: usize,
+    pub distance: f32,
+    pub snap: bool,
+    pub step: f32,
+    pub remainder: f32,
 }
 impl Studio {
     pub fn new() -> Self {
@@ -28,6 +33,11 @@ impl Studio {
             shadows: true,
             gloss: 0.44,
             floating: true,
+            selection_mode: 0,
+            distance: 5.,
+            snap: false,
+            step: 1.,
+            remainder: 0.,
         }
     }
 }
@@ -225,8 +235,59 @@ impl Editor {
                             .changed();
                     });
                 }
+                if self.studio.mode == 0 {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut self.studio.snap, "Snap moves");
+                        ui.add(
+                            DragValue::new(&mut self.studio.step)
+                                .range(0.01..=1000.)
+                                .speed(0.1)
+                                .suffix(" mm"),
+                        );
+                    });
+                }
                 if changed {
                     self.preview()
+                }
+                if self.studio.mode == 0 {
+                    let source = self
+                        .preview
+                        .as_ref()
+                        .unwrap_or(&self.parts[self.index].mesh);
+                    let (lo, hi) = source.bounds();
+                    let center = (lo + hi) * 0.5;
+                    if ui.button("Centre on bed").clicked() {
+                        self.s.shift -= Vec3::new(center.x, center.y, lo.z);
+                        self.preview();
+                    }
+                    if self.parts.len() > 1 {
+                        ui.label("Align to object");
+                        ComboBox::from_id_salt("alignment")
+                            .selected_text(&self.parts[self.s.other].name)
+                            .show_ui(ui, |ui| {
+                                for (j, p) in self.parts.iter().enumerate() {
+                                    if j != self.index {
+                                        ui.selectable_value(&mut self.s.other, j, &p.name);
+                                    }
+                                }
+                            });
+                        let (a, b) = self.parts[self.s.other].mesh.bounds();
+                        for i in 0..3 {
+                            ui.horizontal(|ui| {
+                                ui.colored_label(RGB[i], ["X", "Y", "Z"][i]);
+                                for (label, d) in [
+                                    ("Min", a[i] - lo[i]),
+                                    ("Centre", (a[i] + b[i]) * 0.5 - center[i]),
+                                    ("Max", b[i] - hi[i]),
+                                ] {
+                                    if ui.small_button(label).clicked() {
+                                        self.s.shift[i] += d;
+                                        self.preview();
+                                    }
+                                }
+                            });
+                        }
+                    }
                 }
                 ui.separator();
                 ui.add_enabled_ui(self.preview.is_some(), |ui| {
@@ -550,7 +611,21 @@ impl Editor {
         let (a, b) = self.handles(r)[i.min(2)];
         let along = delta.dot((b - a).normalized());
         match self.studio.mode {
-            0 => self.s.shift[i] += along * self.cam.span / r.height(),
+            0 => {
+                let movement = along * self.cam.span / r.height();
+                if self.studio.snap {
+                    self.studio.remainder += movement;
+                    let step = self.studio.step;
+                    let shift = (self.studio.remainder / step).round() * step;
+                    self.studio.remainder -= shift;
+                    if shift == 0. {
+                        return;
+                    }
+                    self.s.shift[i] += shift;
+                } else {
+                    self.s.shift[i] += movement;
+                }
+            }
             1 => {
                 let q = pos - a;
                 let old = q - delta;

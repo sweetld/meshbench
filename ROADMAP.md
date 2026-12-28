@@ -7,7 +7,9 @@ Local checkpoints and recovery, diagnostics, selective undo storage and package 
 Orientation cube, floating tools, rotation and scale handles, live cutting planes, staged geometry previews, context menus and lighting. Follow up with brush falloff controls, selection boundaries and persistent preferences.
 
 ## 0.5 — geometry
-GPU brush evaluation with CPU fallback, dynamic topology, robust repairs and booleans, bridge and extrusion, groups, alignment and snapping.
+0.5.0 adds flat face and shell selection, outward patch extrusion, bounding box alignment and incremental move snapping.
+
+Remaining geometry work includes GPU brush evaluation with CPU fallback, dynamic topology, repair and boolean improvements, bridging and persistent face groups.
 
 ## 0.6 — printing
 Branching supports, improved packing and orientation, thickness heatmaps, slicing previews, printer profiles and material estimates.

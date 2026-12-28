@@ -405,6 +405,7 @@ impl Editor {
         let mut parts = self.parts.clone();
         let i = self.index;
         let s = self.s.clone();
+        let extrusion = (name == "Extrude").then(|| (self.selected.clone(), self.studio.distance));
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -443,6 +444,10 @@ impl Editor {
                         if s.other < i {
                             j -= 1
                         }
+                    }
+                    "Extrude" => {
+                        let (faces, depth) = extrusion.as_ref().unwrap();
+                        out = m.extrude(faces, *depth)?;
                     }
                     "Plane cut" => {
                         out = Mesh::from(
@@ -539,6 +544,7 @@ impl Editor {
                                 name.as_str(),
                                 "Hollow"
                                     | "Plane cut"
+                                    | "Extrude"
                                     | "Union"
                                     | "Subtract"
                                     | "Intersect"

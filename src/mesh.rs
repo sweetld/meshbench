@@ -640,3 +640,85 @@ pub fn arrange(parts: &mut [Part], gap: f32) -> Result<()> {
     }
     Ok(())
 }
+
+impl Mesh {
+    // Traverse shared edges, never a single shared corner.
+    pub fn region(&self, seed: usize, flat: bool) -> HashSet<usize> {
+        let mut adjacent = HashMap::<_, Vec<usize>>::new();
+        for (i, &[a, b, c]) in self.f.iter().enumerate() {
+            for e in [edge(a, b), edge(b, c), edge(c, a)] {
+                adjacent.entry(e).or_default().push(i);
+            }
+        }
+        let normal = self.normal(seed).normalize_or_zero();
+        let mut seen = HashSet::from([seed]);
+        let mut todo = vec![seed];
+        while let Some(i) = todo.pop() {
+            let [a, b, c] = self.f[i];
+            for e in [edge(a, b), edge(b, c), edge(c, a)] {
+                if let Some(group) = adjacent.remove(&e) {
+                    for j in group {
+                        if (!flat || normal.dot(self.normal(j).normalize_or_zero()) > 0.99999)
+                            && seen.insert(j)
+                        {
+                            todo.push(j)
+                        }
+                    }
+                }
+            }
+        }
+        seen
+    }
+
+    pub fn extrude(&self, sel: &HashSet<usize>, distance: f32) -> Result<Self> {
+        if sel.is_empty()
+            || !distance.is_finite()
+            || distance <= 0.
+            || sel.iter().any(|&i| i >= self.f.len())
+        {
+            return Err("Select faces and enter a positive distance.".into());
+        }
+        let dir = sel
+            .iter()
+            .map(|&i| self.normal(i))
+            .sum::<Vec3>()
+            .normalize_or_zero();
+        if sel
+            .iter()
+            .any(|&i| self.normal(i).normalize_or_zero().dot(dir) < 0.001)
+        {
+            return Err("Select a smaller patch with faces pointing in the same direction.".into());
+        }
+        self.manifold()?;
+        let mut out = self.clone();
+        let mut rim = HashMap::new();
+        let mut moved = HashMap::new();
+        for (i, &[a, b, c]) in self.f.iter().enumerate() {
+            if !sel.contains(&i) {
+                continue;
+            }
+            for (u, v) in [(a, b), (b, c), (c, a)] {
+                if rim.remove(&edge(u, v)).is_none() {
+                    rim.insert(edge(u, v), (u, v));
+                }
+            }
+            out.f[i] = [a, b, c].map(|k| {
+                *moved.entry(k).or_insert_with(|| {
+                    out.p.push(self.p[k as usize] + dir * distance);
+                    out.p.len() as u32 - 1
+                })
+            });
+        }
+        let mut starts = HashSet::new();
+        for (a, b) in rim.into_values() {
+            if !starts.insert(a) {
+                return Err("Selected regions touch at a corner. Select one patch.".into());
+            }
+            out.f.extend([[a, b, moved[&b]], [a, moved[&b], moved[&a]]]);
+        }
+        out.compact();
+        out.check()?;
+        out.manifold()?;
+        Ok(out)
+    }
+}

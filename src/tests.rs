@@ -278,6 +278,23 @@ fn staged_edits() {
     };
     a.add(Part::new("A", cube()));
     assert_eq!(a.parts.len(), 1);
+    a.edit_tab(0);
+    a.studio.snap = true;
+    a.studio.step = 2.;
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1200., 800.));
+    let (origin, end) = a.handles(rect)[0];
+    let movement = (end - origin).normalized() * 0.7 * rect.height() / a.cam.span;
+    a.drag_handle(rect, end, movement, 0);
+    assert_eq!(a.s.shift.x, 0.);
+    a.drag_handle(rect, end, movement, 0);
+    assert_eq!(a.s.shift.x, 2.);
+    a.discard();
+    a.choose("Select");
+    a.selected = a.parts[0].mesh.region(0, true);
+    stage(&mut a, "Extrude");
+    assert_eq!(volume(&a), 10000.);
+    a.discard();
+    assert_eq!(a.selected.len(), 2);
     a.edit_tab(1);
     a.s.axis = 2;
     a.s.plane = 10.;
@@ -346,5 +363,32 @@ fn floating_tools_grow_after_short_panel() {
     assert!(
         hollow > short && hollow > 320.,
         "short={short} hollow={hollow}"
+    );
+}
+
+#[test]
+fn region_and_extrusion() {
+    let mut m = cube();
+    let top = (0..m.f.len()).find(|&i| m.normal(i).z > 0.).unwrap();
+    let patch = m.region(top, true);
+    assert_eq!(patch.len(), 2);
+    let result = m.extrude(&patch, 5.).unwrap();
+    assert_eq!(result.manifold().unwrap().volume().round(), 10000.);
+    assert_eq!(result.bounds().1.z, 25.);
+    assert!(result.edges().values().all(|(n, _)| *n == 2));
+    assert!(m.extrude(&m.region(top, false), 5.).is_err());
+    assert!(m.extrude(&patch, 0.).is_err());
+    let mut second = cube();
+    second.transform(Mat4::from_translation(Vec3::X * 40.));
+    m.append(&second);
+    assert_eq!(m.region(top, false).len(), 12);
+    assert_eq!(
+        m.extrude(&patch, 5.)
+            .unwrap()
+            .manifold()
+            .unwrap()
+            .volume()
+            .round(),
+        18000.
     );
 }
