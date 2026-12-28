@@ -93,7 +93,7 @@ impl Gpu {
         });
         let uniform = device.create_buffer(&BufferDescriptor {
             label: None,
-            size: 96,
+            size: 112,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -121,7 +121,7 @@ impl Gpu {
         angle: Option<f32>,
         thick: &[f32],
         wall: f32,
-    ) -> Vec<(Buffer, u32)> {
+    ) -> Vec<(Buffer, u32, u32)> {
         let mut batches = vec![];
         for (j, part) in parts.iter().enumerate() {
             if !part.visible {
@@ -160,6 +160,7 @@ impl Gpu {
                         usage: BufferUsages::VERTEX,
                     }),
                     verts.len() as u32 / 3,
+                    u32::from(j != active),
                 ))
             }
         }
@@ -168,10 +169,13 @@ impl Gpu {
 }
 pub struct Draw {
     pub gpu: Arc<Gpu>,
-    pub buffers: Arc<Vec<(Buffer, u32)>>,
+    pub buffers: Arc<Vec<(Buffer, u32, u32)>>,
     pub cam: Camera,
     pub rect: Rect,
     pub wire: bool,
+    pub clip: [f32; 4],
+    pub shadow: bool,
+    pub gloss: f32,
 }
 impl egui_wgpu::CallbackTrait for Draw {
     fn prepare(
@@ -184,7 +188,8 @@ impl egui_wgpu::CallbackTrait for Draw {
     ) -> Vec<CommandBuffer> {
         let mut data = self.cam.matrix(self.rect).to_cols_array().to_vec();
         data.extend(self.cam.dir().extend(self.wire as u8 as f32).to_array());
-        data.extend(self.cam.at.extend(0.).to_array());
+        data.extend(self.cam.at.extend(self.gloss).to_array());
+        data.extend(self.clip);
         queue.write_buffer(&self.gpu.uniform, 0, bytemuck::cast_slice(&data));
         vec![]
     }
@@ -196,9 +201,15 @@ impl egui_wgpu::CallbackTrait for Draw {
     ) {
         pass.set_pipeline(&self.gpu.pipeline);
         pass.set_bind_group(0, &self.gpu.bind, &[]);
-        for (buf, count) in self.buffers.iter() {
+        if self.shadow && self.cam.tilt > 0.04 {
+            for (buf, count, id) in self.buffers.iter() {
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(0..*count, id + 2..id + 3)
+            }
+        }
+        for (buf, count, id) in self.buffers.iter() {
             pass.set_vertex_buffer(0, buf.slice(..));
-            pass.draw(0..*count, 0..1)
+            pass.draw(0..*count, *id..id + 1)
         }
     }
 }

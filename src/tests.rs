@@ -247,3 +247,73 @@ fn million_triangle_stl() {
     assert!(tree.hit(m, glam::vec3(0., 0., 110.), -Vec3::Z).is_some());
     println!("STL round trip and ray test passed for {n} triangles");
 }
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn staged_edits() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) =
+        pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
+    let editor = || Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    let mut demo = editor();
+    demo.duplicate();
+    assert_eq!(demo.parts.len(), 2);
+    let mut a = editor();
+    let ctx = Context::default();
+    let stage = |a: &mut Editor, name: &'static str| {
+        a.start(name);
+        for _ in 0..3000 {
+            a.poll(&ctx);
+            if a.job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(a.studio.stage.is_some(), "{name} failed {}", a.message);
+    };
+    let volume = |a: &Editor| {
+        let (p, i) = a.shown();
+        p[i].mesh.manifold().unwrap().volume().round()
+    };
+    a.add(Part::new("A", cube()));
+    assert_eq!(a.parts.len(), 1);
+    a.edit_tab(1);
+    a.s.axis = 2;
+    a.s.plane = 10.;
+    stage(&mut a, "Plane cut");
+    assert_eq!(volume(&a), 4000.);
+    a.discard();
+    assert_eq!(volume(&a), 8000.);
+    stage(&mut a, "Plane cut");
+    a.apply();
+    assert_eq!(volume(&a), 4000.);
+    a.undo(false);
+    assert_eq!(volume(&a), 8000.);
+    a.edit_tab(4);
+    a.s.res = 32.;
+    a.s.wall = 2.;
+    stage(&mut a, "Hollow");
+    assert!(a.studio.clip);
+    assert!((3000.0..5000.0).contains(&volume(&a)));
+    a.discard();
+    let mut b = cube();
+    b.transform(Mat4::from_translation(Vec3::X * 10.));
+    a.add(Part::new("B", b));
+    a.edit_tab(2);
+    a.s.other = 0;
+    stage(&mut a, "Subtract");
+    assert_eq!(a.parts.len(), 2);
+    assert_eq!(volume(&a), 4000.);
+    a.apply();
+    assert_eq!(a.parts.len(), 1);
+    a.undo(false);
+    assert_eq!(a.parts.len(), 2);
+    a.add(Part::new("Sphere", Mesh::primitive("Sphere", 20.)));
+    a.edit_tab(3);
+    let n = a.parts[a.index].mesh.f.len();
+    stage(&mut a, "Reduce");
+    assert!(a.shown().0[a.index].mesh.f.len() < n);
+    a.discard();
+    assert_eq!(a.parts[a.index].mesh.f.len(), n);
+}

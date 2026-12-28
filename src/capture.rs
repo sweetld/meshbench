@@ -9,9 +9,20 @@ pub fn run(args: &[PathBuf]) {
     let format = TextureFormat::Rgba8Unorm;
     let ctx = eg::Context::default();
     let mut app = Editor::new(Gpu::new(&d, format));
+    let info = ad.get_info();
+    app.studio.adapter = format!("{}  ·  {:?}", info.name, info.backend);
     if let Some(t) = args.get(1) {
         if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
-            app.choose(name)
+            app.choose(name);
+            if name == "Edit" {
+                match args.get(2).and_then(|s| s.to_str()) {
+                    Some("cut") => app.edit_tab(1),
+                    Some("rotate") => app.studio.mode = 1,
+                    Some("reduce") => app.edit_tab(3),
+                    Some("hollow") => app.edit_tab(4),
+                    _ => {}
+                }
+            }
         }
     }
     let size = Extent3d {

@@ -175,7 +175,16 @@ impl Editor {
             && self.dialog.is_none()
             && !self.closing
             && !self.help;
-        if free && !ctx.wants_keyboard_input() {
+        let locked = self.studio.stage.is_some() || self.preview.is_some();
+        if free && locked && !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                self.discard()
+            }
+            if ctx.input(|i| i.key_pressed(Key::Enter)) {
+                self.apply()
+            }
+        }
+        if free && !locked && !ctx.wants_keyboard_input() {
             for f in ctx.input(|i| i.raw.dropped_files.clone()) {
                 if let Some(p) = f.path {
                     if let Err(e) = self.file("Import", p) {
@@ -260,7 +269,15 @@ impl Editor {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("MeshBench").size(17.).strong().color(INK));
+                    if locked {
+                        ui.disable()
+                    }
+                    ui.label(
+                        RichText::new("MeshBench  0.4")
+                            .size(17.)
+                            .strong()
+                            .color(INK),
+                    );
                     ui.separator();
                     ui.menu_button("File", |ui| {
                         if ui.button("New scene").clicked() {
@@ -338,14 +355,17 @@ impl Editor {
             });
         TopBottomPanel::bottom("info").frame(Frame::new().fill(INK).inner_margin(Margin::symmetric(12,7))).show(ctx,|ui|{
  ui.visuals_mut().override_text_color=Some(Color32::WHITE);
- ui.horizontal(|ui|{if let Some(obj)=self.parts.get(self.index){let m=self.preview.as_ref().unwrap_or(&obj.mesh);let(l,h)=m.bounds();let d=h-l;
+ ui.horizontal(|ui|{let(parts,i)=self.shown();if let Some(obj)=parts.get(i){let m=self.preview.as_ref().unwrap_or(&obj.mesh);let(l,h)=m.bounds();let d=h-l;
  ui.label(format!("{:.2} × {:.2} × {:.2} mm    |    {} vertices    |    {} triangles    |    {} selected",d.x,d.y,d.z,m.p.len(),m.f.len(),self.selected.len()));}
- ui.with_layout(Layout::right_to_left(Align::Center),|ui|{ui.label("Right drag  Orbit     •     Middle drag  Pan     •     Wheel  Zoom");});});});
+ ui.with_layout(Layout::right_to_left(Align::Center),|ui|{ui.label(&self.studio.adapter).on_hover_text("Graphics adapter • F1 for driver details");});});});
         SidePanel::left("rail")
             .exact_width(76.)
             .resizable(false)
             .frame(Frame::new().fill(INK))
             .show(ctx, |ui| {
+                if locked {
+                    ui.disable()
+                }
                 ui.spacing_mut().item_spacing.y = 0.;
                 let h = (ui.available_height() / 9.).min(73.);
                 for (k, &tool) in TOOLS.iter().enumerate() {
@@ -372,34 +392,90 @@ impl Editor {
                         FontId::proportional(13.),
                         col,
                     );
-                    if response.clicked() {
+                    if response.on_hover_text(studio::hint(tool)).clicked() {
                         self.choose(tool)
                     }
                 }
             });
         if !self.tool.is_empty() {
-            SidePanel::left("properties")
-                .exact_width(228.)
-                .resizable(false)
-                .frame(Frame::new().fill(PAPER).inner_margin(12))
-                .show(ctx, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.heading(self.tool);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.button("Done").clicked() {
-                                self.apply();
-                                self.choose("")
-                            }
-                        })
+            let floating = self.studio.floating;
+            let panel = |ui: &mut Ui| {
+                ui.set_width(240.);
+                ui.horizontal(|ui| {
+                    ui.heading(self.tool);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add_enabled(!locked, Button::new("Done")).clicked() {
+                            self.choose("")
+                        }
+                        if ui
+                            .small_button(if self.studio.floating {
+                                "Dock"
+                            } else {
+                                "Float"
+                            })
+                            .clicked()
+                        {
+                            self.studio.floating = !self.studio.floating
+                        }
                     });
-                    ui.separator();
-                    ScrollArea::vertical().show(ui, |ui| self.properties(ui));
                 });
+                ui.separator();
+                ScrollArea::vertical()
+                    .max_height((ctx.screen_rect().height() - 182.).max(240.))
+                    .show(ui, |ui| self.properties(ui));
+            };
+            if floating {
+                Area::new("tool window".into())
+                    .default_pos(pos2(92., 58.))
+                    .movable(true)
+                    .show(ctx, |ui| {
+                        Frame::window(ui.style())
+                            .fill(PAPER)
+                            .inner_margin(13)
+                            .show(ui, panel);
+                    });
+            } else {
+                SidePanel::left("properties")
+                    .exact_width(266.)
+                    .resizable(false)
+                    .frame(Frame::new().fill(PAPER).inner_margin(13))
+                    .show(ctx, panel);
+            }
         }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let r = ui.max_rect();
             let resp = ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter_at(r);
+            if free && !locked && !self.parts.is_empty() {
+                resp.context_menu(|ui| {
+                    ui.strong(&self.parts[self.index].name);
+                    for (i, label) in [
+                        "Transform",
+                        "Plane cut",
+                        "Boolean",
+                        "Reduce",
+                        "Hollow",
+                        "Repair",
+                    ]
+                    .iter()
+                    .enumerate()
+                    {
+                        if ui.button(*label).clicked() {
+                            self.edit_tab(i);
+                            ui.close_menu()
+                        }
+                    }
+                    ui.separator();
+                    if ui.button("Duplicate").clicked() {
+                        self.duplicate();
+                        ui.close_menu()
+                    }
+                    if ui.button("Fit scene").clicked() {
+                        self.fit();
+                        ui.close_menu()
+                    }
+                });
+            }
             if resp.hovered() || resp.dragged() {
                 if free {
                     self.interact(ctx, r)
@@ -440,13 +516,14 @@ impl Editor {
                 }
             }
             if self.buffers.is_none() {
-                let mut scene = self.parts.clone();
+                let (parts, active) = self.shown();
+                let mut scene = parts.clone();
                 if let Some(m) = &self.preview {
                     scene[self.index].mesh = Arc::new(m.clone())
                 }
                 self.buffers = Some(Arc::new(self.gpu.upload(
                     &scene,
-                    self.index,
+                    active,
                     &self.selected,
                     self.colour,
                     (self.tool == "Analysis" && self.overhang).then_some(self.s.angle),
@@ -462,6 +539,9 @@ impl Editor {
                     cam: self.cam,
                     rect: r,
                     wire: self.wire,
+                    clip: self.clip_plane(),
+                    shadow: self.grid && self.studio.shadows,
+                    gloss: self.studio.gloss,
                 },
             ));
             self.overlay(ctx, r, &p);
@@ -483,18 +563,9 @@ impl Editor {
             );
         }
         if self.tool == "Edit" && !self.parts.is_empty() {
-            for (i, (a, b)) in self.handles(r).iter().enumerate() {
-                p.arrow(*a, *b - *a, (3., AX[i]));
-                p.circle_filled(*b, 6., AX[i]);
-                p.text(
-                    *b + vec2(9., -9.),
-                    Align2::CENTER_CENTER,
-                    ["X", "Y", "Z"][i],
-                    FontId::proportional(15.),
-                    AX[i],
-                );
-            }
+            self.show_handles(r, p);
         }
+        self.cube(ctx, r);
         if self.tool == "Sculpt" || self.tool == "Select" {
             if let Some(pt) = self.hover_hit {
                 let c = self.cam.screen(r, pt);
@@ -537,7 +608,7 @@ impl Editor {
                         });
                     });
             });
-        if self.browser {
+        if self.browser && self.studio.stage.is_none() && self.preview.is_none() {
             Area::new("objects".into())
                 .movable(false)
                 .pivot(Align2::RIGHT_BOTTOM)
@@ -614,7 +685,7 @@ impl Editor {
         }
         if !self.message.is_empty() {
             Area::new("notice".into())
-                .fixed_pos(r.left_top() + vec2(12., 12.))
+                .fixed_pos(r.center_top() + vec2(-130., 12.))
                 .movable(false)
                 .show(ctx, |ui| {
                     Frame::popup(ui.style()).show(ui, |ui| {
@@ -629,7 +700,7 @@ impl Editor {
                 });
         }
     }
-    fn handles(&self, r: Rect) -> [(Pos2, Pos2); 3] {
+    pub fn handles(&self, r: Rect) -> [(Pos2, Pos2); 3] {
         let c = self.parts[self.index].mesh.center() + self.s.shift;
         let a = self.cam.screen(r, c);
         [Vec3::X, Vec3::Y, Vec3::Z].map(|v| {
@@ -655,10 +726,7 @@ impl Editor {
         });
         self.cam.span = (self.cam.span * (-zoom * 0.003).exp()).clamp(0.01, 1e6);
         if press && self.tool == "Edit" && !self.parts.is_empty() {
-            self.gizmo = self
-                .handles(r)
-                .iter()
-                .position(|(_, b)| b.distance(pos) < 13.)
+            self.gizmo = self.handle_hit(r, pos);
         }
         if middle || left && ctrl {
             let x = self.cam.dir().cross(Vec3::Z).normalize();
@@ -668,9 +736,9 @@ impl Editor {
         }
         if let Some(i) = self.gizmo {
             if left && delta != Vec2::ZERO {
-                let (a, b) = self.handles(r)[i];
-                self.s.shift[i] += delta.dot((b - a).normalized()) * self.cam.span / r.height();
-                self.preview()
+                if !press {
+                    self.drag_handle(r, pos, delta, i)
+                }
             }
             return;
         }
@@ -787,6 +855,7 @@ impl Editor {
                         self.buffers = None
                     }
                     if button(ui, "Extract copy") && !self.selected.is_empty() {
+                        self.studio.sample = false;
                         self.add(Part::new(
                             "Extract",
                             self.parts[self.index].mesh.subset(&self.selected, true),
@@ -803,80 +872,7 @@ impl Editor {
                 ui.separator();
                 ui.label("Drag to paint. Hold Shift to reverse. Right drag rotates the view.");
             }
-            "Edit" => {
-                section(ui, "Transform");
-                let mut changed = false;
-                for i in 0..3 {
-                    changed |= number(
-                        ui,
-                        ["Move X", "Move Y", "Move Z"][i],
-                        &mut self.s.shift[i],
-                        -1e5..=1e5,
-                    )
-                }
-                for i in 0..3 {
-                    changed |= number(
-                        ui,
-                        ["Rotate X°", "Rotate Y°", "Rotate Z°"][i],
-                        &mut self.s.rot[i],
-                        -360.0..=360.,
-                    )
-                }
-                changed |= number(ui, "Scale", &mut self.s.scale, 0.001..=1000.);
-                if changed {
-                    self.preview()
-                }
-                ui.horizontal(|ui| {
-                    if ui.button("Apply").clicked() {
-                        self.apply()
-                    }
-                    if ui.button("Reset").clicked() {
-                        self.s.reset();
-                        self.preview = None;
-                        self.buffers = None
-                    }
-                });
-                section(ui, "Plane and mirror");
-                ui.horizontal(|ui| {
-                    for (i, n) in ["X", "Y", "Z"].iter().enumerate() {
-                        if ui.selectable_value(&mut self.s.axis, i, *n).changed() {
-                            self.s.plane = self.parts[self.index].mesh.center()[i]
-                        }
-                    }
-                });
-                number(ui, "Cut position", &mut self.s.plane, -1e5..=1e5);
-                ops!("Plane cut", "Mirror");
-                if self.parts.len() > 1 {
-                    section(ui, "Combine with");
-                    ComboBox::from_id_salt("other")
-                        .selected_text(&self.parts[self.s.other].name)
-                        .show_ui(ui, |ui| {
-                            for (i, p) in self.parts.iter().enumerate() {
-                                if i != self.index {
-                                    ui.selectable_value(&mut self.s.other, i, &p.name);
-                                }
-                            }
-                        });
-                    ops!("Union", "Subtract", "Intersect", "Append");
-                }
-                section(ui, "Surface");
-                ui.add(Slider::new(&mut self.s.ratio, 0.01..=0.99).text("Keep"));
-                ops!(
-                    "Reduce",
-                    "Subdivide",
-                    "Smooth",
-                    "Repair",
-                    "Flip normals",
-                    "Largest shell"
-                );
-                section(ui, "Solid and shell");
-                number(ui, "Resolution", &mut self.s.res, 16.0..=192.);
-                number(ui, "Wall (mm)", &mut self.s.wall, 0.01..=100.);
-                ops!("Make solid", "Hollow");
-                number(ui, "Hole radius", &mut self.s.post, 0.05..=100.);
-                number(ui, "Hole depth", &mut self.s.depth, 0.01..=1e4);
-                ops!("Drain hole");
-            }
+            "Edit" => self.operation_panel(ui),
             "Analysis" => {
                 let m = &self.parts[self.index].mesh;
                 let &(open, non, volume) = &*self.stats.get_or_insert_with(|| {
@@ -922,6 +918,10 @@ impl Editor {
                 ui.label("Samples one inward ray per face. Thin areas are marked in red.");
             }
             "Shaders" => {
+                section(ui, "Lighting");
+                ui.add(Slider::new(&mut self.studio.gloss, 0.0..=1.0).text("Gloss"));
+                ui.checkbox(&mut self.studio.shadows, "Ground shadows")
+                    .on_hover_text("Projected shadows appear above the grid");
                 section(ui, "Surface colour");
                 for (name, c) in [
                     ("Ivory", [0.94, 0.87, 0.74]),
@@ -1041,7 +1041,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.3");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport adds to the scene. Opening an MB3 project replaces it.\nEdit previews transformations. Drag the axis tips, then Apply.\nOther edit commands commit the transform before running.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.4");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

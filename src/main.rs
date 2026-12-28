@@ -4,6 +4,7 @@ mod gpu;
 mod history;
 mod mesh;
 mod recovery;
+mod studio;
 mod ui;
 use eframe::egui::{self as eg, *};
 use glam::{Mat4, Quat, Vec3};
@@ -47,6 +48,8 @@ struct Settings {
     shift: Vec3,
     rot: Vec3,
     scale: f32,
+    stretch: Vec3,
+    reverse: bool,
     axis: usize,
     plane: f32,
     wall: f32,
@@ -61,7 +64,7 @@ struct Settings {
 impl Settings {
     fn matrix(&self, c: Vec3) -> Mat4 {
         Mat4::from_scale_rotation_translation(
-            Vec3::splat(self.scale),
+            self.stretch * self.scale,
             Quat::from_euler(
                 glam::EulerRot::ZYX,
                 self.rot.z.to_radians(),
@@ -74,6 +77,8 @@ impl Settings {
     fn reset(&mut self) {
         self.shift = Vec3::ZERO;
         self.rot = Vec3::ZERO;
+        self.stretch = Vec3::ONE;
+        self.reverse = false;
         self.scale = 1.
     }
 }
@@ -84,6 +89,7 @@ struct Dialog {
     confirm: bool,
 }
 struct Editor {
+    studio: studio::Studio,
     gpu: Arc<Gpu>,
     cam: Camera,
     parts: Scene,
@@ -94,7 +100,7 @@ struct Editor {
     future: Vec<history::Entry>,
     selected: HashSet<usize>,
     colour: [f32; 3],
-    buffers: Option<Arc<Vec<(wgpu::Buffer, u32)>>>,
+    buffers: Option<Arc<Vec<(wgpu::Buffer, u32, u32)>>>,
     tree: Option<Bvh>,
     stats: Option<(usize, usize, f64)>,
     thickness: Vec<f32>,
@@ -120,6 +126,7 @@ struct Editor {
 impl Editor {
     fn new(gpu: Arc<Gpu>) -> Self {
         Self {
+            studio: studio::Studio::new(),
             gpu,
             cam: Camera {
                 at: Vec3::Z * 44.,
@@ -140,6 +147,8 @@ impl Editor {
                 shift: Vec3::ZERO,
                 rot: Vec3::ZERO,
                 scale: 1.,
+                stretch: Vec3::ONE,
+                reverse: false,
                 axis: 2,
                 plane: 0.,
                 wall: 2.,
@@ -180,6 +189,7 @@ impl Editor {
         }
     }
     fn record(&mut self) {
+        self.studio.sample = false;
         self.history
             .push(history::Entry::Scene(self.parts.clone(), self.index));
         if self.history.len() > 20 {
@@ -201,6 +211,10 @@ impl Editor {
         }
     }
     fn reset(&mut self) {
+        self.studio.stage = None;
+        self.studio.mode = 0;
+        self.studio.clip = false;
+        self.studio.tab = 0;
         self.index = self.index.min(self.parts.len().saturating_sub(1));
         self.selected.clear();
         self.invalidate();
@@ -277,7 +291,11 @@ impl Editor {
             let parts = std::panic::catch_unwind(|| files::load(&path))
                 .map_err(|_| "The file parser rejected this mesh")??;
             let project = files::ext(&path) == "mb3";
+            let replace = self.studio.sample && !self.edited;
             self.record();
+            if replace {
+                self.parts.clear()
+            }
             if project {
                 self.parts = parts;
                 self.saved()
@@ -314,7 +332,11 @@ impl Editor {
         Ok(())
     }
     fn add(&mut self, p: Part) {
+        let replace = self.studio.sample && !self.edited;
         self.record();
+        if replace {
+            self.parts.clear()
+        }
         self.parts.push(p);
         self.index = self.parts.len() - 1;
         self.reset();
@@ -345,6 +367,7 @@ impl Editor {
             p.name.push_str(" copy");
             Arc::make_mut(&mut p.mesh)
                 .transform(Mat4::from_translation(Vec3::X * (h.x - l.x + 4.)));
+            self.studio.sample = false;
             self.add(p)
         }
     }
@@ -357,6 +380,14 @@ impl Editor {
         }
     }
     fn apply(&mut self) {
+        if let Some(st) = self.studio.stage.take() {
+            self.record();
+            self.parts = st.parts;
+            self.index = st.index;
+            self.reset();
+            self.message = format!("{} applied", st.name);
+            return;
+        }
         if let Some(m) = self.preview.take() {
             self.record();
             self.parts[self.index].mesh = Arc::new(m);
@@ -365,6 +396,9 @@ impl Editor {
     }
     fn start(&mut self, name: &'static str) {
         if self.job.is_some() || self.parts.is_empty() {
+            return;
+        }
+        if self.studio.stage.is_some() {
             return;
         }
         self.apply();
@@ -411,10 +445,15 @@ impl Editor {
                         }
                     }
                     "Plane cut" => {
-                        out = Mesh::from(m.manifold()?.trim_by_plane(
-                            [Vec3::X, Vec3::Y, Vec3::Z][s.axis].as_dvec3().to_array(),
-                            s.plane as f64,
-                        ))
+                        out = Mesh::from(
+                            m.manifold()?.trim_by_plane(
+                                ([Vec3::X, Vec3::Y, Vec3::Z][s.axis]
+                                    * if s.reverse { -1. } else { 1. })
+                                .as_dvec3()
+                                .to_array(),
+                                (if s.reverse { -s.plane } else { s.plane }) as f64,
+                            ),
+                        )
                     }
                     "Mirror" => {
                         let mut scale = Vec3::ONE;
@@ -496,6 +535,30 @@ impl Editor {
                     self.job = None;
                     match result {
                         Ok(JobResult::Scene(parts, i)) => {
+                            if matches!(
+                                name.as_str(),
+                                "Hollow"
+                                    | "Plane cut"
+                                    | "Union"
+                                    | "Subtract"
+                                    | "Intersect"
+                                    | "Reduce"
+                            ) {
+                                self.studio.clip = name == "Hollow";
+                                if self.studio.clip {
+                                    self.s.axis = 0;
+                                    self.s.plane = parts[i].mesh.center().x;
+                                    self.s.reverse = true
+                                }
+                                self.studio.stage = Some(studio::Stage {
+                                    name,
+                                    parts,
+                                    index: i,
+                                });
+                                self.buffers = None;
+                                self.message.clear();
+                                return;
+                            }
                             self.record();
                             self.parts = parts;
                             self.index = i;
@@ -552,6 +615,7 @@ fn main() -> eframe::Result<()> {
             let rs = cc.wgpu_render_state.as_ref().unwrap();
             let mut app = Editor::new(Gpu::new(&rs.device, rs.target_format));
             let info = rs.adapter.get_info();
+            app.studio.adapter = format!("{}  ·  {:?}", info.name, info.backend);
             app.diagnostics = format!(
                 "{}  •  {:?}  •  {:?}\n{} {}  •  PCI vendor {:04x}",
                 info.name,
@@ -571,6 +635,7 @@ fn main() -> eframe::Result<()> {
 
             if !paths.is_empty() {
                 app.parts.clear();
+                app.studio.sample = false;
                 for path in paths {
                     if let Err(e) = app.file("Import", path) {
                         app.message = e
