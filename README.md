@@ -1,6 +1,10 @@
-# MeshBench Rust 0.7.0
+# MeshBench Rust 0.7.1
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## Changes in 0.7.1
+
+Undo keeps Sculpt active while an object remains. Sculpt shows the number of vertices actually moved by the last sample. If the brush misses all vertices, it reports the nearest distance and offers a larger radius or subdivision where available. Try the stroke again after choosing a setting. An entirely empty stroke leaves the project, undo and redo unchanged. For large coarse surfaces enable adaptive subdivision and try Draw with a radius around 5% of the object width.
 
 ## Changes in 0.7.0
 
@@ -31,7 +35,7 @@ A native Linux triangle editor with an egui desktop interface, a wgpu depth-buff
 * Sculpt → Pinch pulls the surface towards the stroke. Crease combines a pinch with a groove. Shift reverses the effect. Hardness widens the full-strength part of the brush. The inner circle marks that area.
 * Choose X, Y or Z to mirror the brush across a plane through the object's bounding-box centre at stroke start. The orange ring shows the reflected brush. On an asymmetric object the mirrored brush may miss the surface. Overlapping strokes blend to avoid doubling strength.
 * Front-facing only filters movement by vertex normals relative to the hit normal. It helps protect thin walls but does not test visibility. Nearby triangles can still be subdivided.
-* Adaptive subdivision adds detail under both brushes. Coarse, Fine and Extra fine target edge lengths of 32%, 18% and 9% of brush radius. Each sample runs up to four passes and skips a pass that would exceed 1.5 million triangles on a closed manifold. The tool does not collapse edges. Dense meshes can slow down. Turn subdivision off to preserve the triangle count.
+* Adaptive subdivision adds detail under both brushes. Coarse, Fine and Extra fine target edge lengths of 32%, 18% and 9% of brush radius. Each sample normally runs up to four passes, with up to ten additional passes if the brush centre still lacks a nearby vertex. It skips a pass that would exceed 1.5 million triangles on a closed manifold. The tool does not collapse edges. Dense meshes can slow down. Turn subdivision off to preserve the triangle count.
 
 ## Changes in 0.5.0
 
@@ -64,13 +68,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.7.0_amd64.deb
+    sudo apt install ./meshbench-rs_0.7.1_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.7.0-x86_64.AppImage
-    ./MeshBench-0.7.0-x86_64.AppImage
+    chmod +x MeshBench-0.7.1-x86_64.AppImage
+    ./MeshBench-0.7.1-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 

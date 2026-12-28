@@ -330,14 +330,19 @@ impl Mesh {
         adaptive: bool,
         options: &BrushOptions,
         center: Vec3,
-    ) -> bool {
+    ) -> (bool, usize) {
         let axis = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z][options.mirror];
         let reflect = |v: Vec3| v - 2. * axis * axis.dot(v);
         let other = center + reflect(pt - center);
         let mirrored = options.mirror != 0;
         if adaptive {
             let ratio = [0.32, 0.18, 0.09][options.detail];
-            for _ in 0..4 {
+            // A tiny brush on a broad facet may still have no nearby vertices
+            // after four splits. Continue locally until the centre is covered.
+            for pass in 0..14 {
+                if pass >= 4 && self.p.iter().any(|p| p.distance_squared(pt) < r * r * 0.25) {
+                    break;
+                }
                 let before = self.f.len();
                 if before >= 1_500_000 {
                     break;
@@ -384,10 +389,11 @@ impl Mesh {
                     (normals.len() * 3) as f32,
                 ],
             ];
-            if engine.run(&mut self.p, &normals, &avg, params) {
-                return true;
+            if let Some(moved) = engine.run(&mut self.p, &normals, &avg, params) {
+                return (true, moved);
             }
         }
+        let mut moved = 0;
         for (i, p) in self.p.iter_mut().enumerate() {
             let dab = |target: Vec3, normal: Vec3| {
                 let delta = target - *p;
@@ -415,9 +421,11 @@ impl Mesh {
                     change = (change + second) * (w.max(v) / (w + v));
                 }
             }
+            let old = *p;
             *p += change * strength;
+            moved += usize::from(*p != old);
         }
-        false
+        (false, moved)
     }
     pub fn edges(&self) -> HashMap<[u32; 2], (u32, [u32; 2])> {
         let mut e = HashMap::new();

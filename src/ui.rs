@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.7.0")
+                        RichText::new("MeshBench  0.7.1")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -846,12 +846,15 @@ impl Editor {
             let count = m.f.len();
             if !self.stroke {
                 self.stroke_center = m.center();
-                self.record();
-                self.stroke = true
             }
             let adaptive = self.s.adaptive && self.parts[self.index].groups.is_empty();
             let started = std::time::Instant::now();
-            let computed = Arc::make_mut(&mut self.parts[self.index].mesh).sculpt(
+            // Keep first sample provisional. Empty dabs must not clear redo or mark a project dirty.
+            let mut provisional = (!self.stroke).then(|| self.parts[self.index].mesh.clone());
+            let mesh = provisional
+                .as_mut()
+                .unwrap_or(&mut self.parts[self.index].mesh);
+            let (computed, moved) = Arc::make_mut(mesh).sculpt(
                 pt,
                 n,
                 self.s.radius,
@@ -869,9 +872,25 @@ impl Editor {
                 "CPU"
             };
             self.last_engine = format!(
-                "{engine} · {:.2} ms/sample",
+                "{engine} · {:.3} ms/sample\n{moved} vertices moved",
                 started.elapsed().as_secs_f64() * 1000.
             );
+            if moved == 0 && !self.stroke {
+                let nearest = self.parts[self.index]
+                    .mesh
+                    .p
+                    .iter()
+                    .map(|p| p.distance(pt))
+                    .fold(f32::INFINITY, f32::min);
+                self.missed = Some(nearest);
+                return;
+            }
+            self.missed = None;
+            if let Some(result) = provisional {
+                self.record();
+                self.parts[self.index].mesh = result;
+                self.stroke = true;
+            }
             let mut tree = self.tree.take();
             self.invalidate();
             let m = &self.parts[self.index].mesh;
@@ -925,7 +944,7 @@ impl Editor {
                 if self.tool == "Sculpt" || self.studio.selection_mode == 0 {
                     section(ui, "Brush radius");
                     ui.add(
-                        Slider::new(&mut self.s.radius, 0.05..=150.)
+                        Slider::new(&mut self.s.radius, 0.05..=10000.)
                             .logarithmic(true)
                             .text("mm"),
                     );
@@ -1037,6 +1056,32 @@ impl Editor {
                     }
                     if !self.last_engine.is_empty() {
                         ui.label(&self.last_engine);
+                    }
+                    if let Some(nearest) = self.missed {
+                        if nearest >= self.s.radius {
+                            ui.colored_label(
+                                Color32::DARK_RED,
+                                format!("No vertex in reach. Nearest: {nearest:.1} mm."),
+                            );
+                            if !self.s.adaptive
+                                && self.parts[self.index].groups.is_empty()
+                                && ui.button("Enable subdivision").clicked()
+                            {
+                                self.s.adaptive = true;
+                                self.missed = None;
+                                self.last_engine.clear();
+                            }
+                            let suggested = (nearest * 1.5).min(10000.);
+                            if suggested > nearest
+                                && ui.button(format!("Use {suggested:.1} mm radius")).clicked()
+                            {
+                                self.s.radius = suggested;
+                                self.missed = None;
+                                self.last_engine.clear();
+                            }
+                        } else {
+                            ui.label("No movement. Try Draw or check front-facing filtering.");
+                        }
                     }
                     ui.label("Strength");
                     ui.add(Slider::new(&mut self.s.strength, 0.01..=1.));
@@ -1299,7 +1344,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.7.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.7.1");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

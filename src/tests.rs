@@ -157,6 +157,37 @@ fn viewport_stroke_undo() {
     assert!(!app.selected.is_empty());
     click(&mut app, pos2(35., 290.));
     assert_eq!(app.tool, "Sculpt");
+    let original_camera = app.cam;
+    let previous_settings = app.s.clone();
+    let original = app.parts[0].mesh.clone();
+    app.parts[0].mesh = Arc::new(Mesh::primitive("Cube", 2150.));
+    app.fit();
+    app.invalidate();
+    app.s.brush = "Draw";
+    app.s.radius = 10.;
+    app.s.adaptive = false;
+    let history = app.history.len();
+    click(&mut app, pos2(857., 440.));
+    assert!(app.missed.unwrap() > 10.);
+    assert_eq!(app.history.len(), history);
+    assert!(!app.edited);
+    app.s.adaptive = true;
+    click(&mut app, pos2(857., 440.));
+    assert!(app.missed.is_none());
+    assert_eq!(app.history.len(), history + 1);
+    app.undo(false);
+    assert_eq!(app.parts[0].mesh.f.len(), 12);
+    assert_eq!(app.tool, "Sculpt");
+    app.s.adaptive = false;
+    click(&mut app, pos2(857., 440.));
+    assert!(app.missed.is_some());
+    assert!(!app.future.is_empty());
+    app.parts[0].mesh = original;
+    app.cam = original_camera;
+    app.s = previous_settings;
+    app.reset();
+    app.invalidate();
+    app.s.adaptive = true;
     let old = app.parts[0].mesh.clone();
     click(&mut app, pos2(857., 440.));
     assert_ne!(app.parts[0].mesh.volume(), old.volume());
@@ -622,9 +653,9 @@ fn compute_brush_parity() {
                     Vec3::Z * 10.,
                 )
             };
-            assert!(!run(&mut cpu, &options));
+            assert!(!run(&mut cpu, &options).0);
             options.compute = Some(engine.clone());
-            assert!(run(&mut gpu, &options), "{mode} used CPU");
+            assert!(run(&mut gpu, &options).0, "{mode} used CPU");
             for (a, b) in cpu.p.iter().zip(gpu.p) {
                 assert!(a.distance(b) < 0.00002, "{mode} {a} {b}");
             }
@@ -656,4 +687,26 @@ fn error_limited_reduction() {
     fine.simplify(0.1, Some(0.001)).unwrap();
     assert!(fine.f.len() > coarse.f.len());
     assert!(fine.manifold().is_ok());
+}
+
+#[test]
+fn sparse_roof_draw() {
+    let mut m = Mesh::primitive("Cube", 2150.);
+    let p = Vec3::new(333., 115., 2150.);
+    let draw = |m: &mut Mesh, adaptive| {
+        m.sculpt(
+            p,
+            Vec3::Z,
+            10.,
+            0.5,
+            "Draw",
+            adaptive,
+            &BrushOptions::default(),
+            Vec3::ZERO,
+        )
+    };
+    assert_eq!(draw(&mut m, false), (false, 0));
+    assert!(draw(&mut m, true).1 > 0);
+    assert!(m.bounds().1.z > 2150.35);
+    assert!(m.manifold().is_ok());
 }

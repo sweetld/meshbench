@@ -117,6 +117,7 @@ struct Editor {
     print_view: printing::PrintView,
     compute: Option<Arc<compute::Compute>>,
     last_engine: String,
+    missed: Option<f32>,
     brush_options: BrushOptions,
     stroke_center: Vec3,
     edited: bool,
@@ -189,6 +190,7 @@ impl Editor {
             print_view: Default::default(),
             compute: None,
             last_engine: String::new(),
+            missed: None,
             brush_options: BrushOptions::default(),
             stroke_center: Vec3::ZERO,
             edited: false,
@@ -230,6 +232,8 @@ impl Editor {
         }
     }
     fn reset(&mut self) {
+        self.last_engine.clear();
+        self.missed = None;
         self.studio.stage = None;
         self.studio.mode = 0;
         self.studio.clip = false;
@@ -260,7 +264,9 @@ impl Editor {
         if let Some(delta) = a.pop() {
             b.push(delta.swap(&mut self.parts, &mut self.index));
             self.reset();
-            self.tool = "";
+            if self.tool != "Sculpt" || self.parts.is_empty() {
+                self.tool = "";
+            }
             self.mark_changed()
         }
     }

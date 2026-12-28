@@ -61,7 +61,7 @@ impl Editor {
         self.s.bed = p.bed.clamp(Vec3::splat(10.), Vec3::splat(2000.));
         self.studio.snap = p.snap;
         self.studio.step = p.step.clamp(0.01, 1000.);
-        self.s.radius = p.radius.clamp(0.05, 150.);
+        self.s.radius = p.radius.clamp(0.05, 10000.);
         self.s.strength = p.strength.clamp(0.01, 1.);
         self.brush_options.hardness = p.hardness.clamp(0., 0.95);
         self.brush_options.detail = p.detail.min(2);

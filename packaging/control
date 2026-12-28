@@ -1,5 +1,5 @@
 Package: meshbench-rs
-Version: 0.7.0
+Version: 0.7.1
 Architecture: amd64
 Maintainer: MeshBench Local Build <local@localhost>
 Depends: libc6 (>= 2.35), libstdc++6 (>= 11), libgcc-s1, libxkbcommon0, libvulkan1, libx11-6, libxcb1, libwayland-client0

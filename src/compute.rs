@@ -31,7 +31,7 @@ impl Compute {
         normals: &[Vec3],
         avg: &[Vec3],
         params: [[f32; 4]; 5],
-    ) -> bool {
+    ) -> Option<usize> {
         let d = &self.device;
         let size = p.len() as u64 * 12;
         let extra = ((normals.len() + avg.len()) as u64 * 12).max(4);
@@ -42,7 +42,7 @@ impl Compute {
             || groups > limits.max_compute_workgroups_per_dimension as usize
             || limits.max_storage_buffers_per_shader_stage < 2
         {
-            return false;
+            return None;
         }
         let Some(pipe) = self.pipe.get_or_init(|| {
             d.push_error_scope(ErrorFilter::Validation);
@@ -59,10 +59,10 @@ impl Compute {
                 .is_none()
                 .then_some(pipe)
         }) else {
-            return false;
+            return None;
         };
         let Ok(mut cache) = self.buffers.lock() else {
-            return false;
+            return None;
         };
         if cache
             .as_ref()
@@ -86,7 +86,7 @@ impl Compute {
             let aux = make(extra, BufferUsages::STORAGE | BufferUsages::COPY_DST);
             let read = make(size, BufferUsages::MAP_READ | BufferUsages::COPY_DST);
             if pollster::block_on(d.pop_error_scope()).is_some() {
-                return false;
+                return None;
             }
             let bind = d.create_bind_group(&BindGroupDescriptor {
                 label: None,
@@ -142,16 +142,20 @@ impl Compute {
         });
         d.poll(Maintain::Wait);
         if !matches!(rx.recv(), Ok(Ok(()))) {
-            return false;
+            return None;
         }
         let data = slice.get_mapped_range();
         let result: &[Vec3] = bytemuck::cast_slice(&data);
         let ok = result.iter().all(|v| v.is_finite());
-        if ok {
+        let changed = if ok {
+            let moved = p.iter().zip(result).filter(|(a, b)| a != b).count();
             p.copy_from_slice(result);
-        }
+            Some(moved)
+        } else {
+            None
+        };
         drop(data);
         b.read.unmap();
-        ok
+        changed
     }
 }
