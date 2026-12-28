@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.4")
+                        RichText::new("MeshBench  0.4.2")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -400,6 +400,12 @@ impl Editor {
         if !self.tool.is_empty() {
             let floating = self.studio.floating;
             let panel = |ui: &mut Ui| {
+                // An Area inherits its previous size. Let longer tools grow again
+                // after displaying a short tab or a compact result preview.
+                let limit = (ctx.screen_rect().height() - 182.).max(100.);
+                if floating {
+                    ui.set_max_height(limit + 50.);
+                }
                 ui.set_width(240.);
                 ui.horizontal(|ui| {
                     ui.heading(self.tool);
@@ -421,7 +427,8 @@ impl Editor {
                 });
                 ui.separator();
                 ScrollArea::vertical()
-                    .max_height((ctx.screen_rect().height() - 182.).max(240.))
+                    .id_salt((self.tool, self.studio.tab, self.studio.stage.is_some()))
+                    .max_height(limit)
                     .show(ui, |ui| self.properties(ui));
             };
             if floating {
@@ -1041,7 +1048,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.4");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.4.2");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

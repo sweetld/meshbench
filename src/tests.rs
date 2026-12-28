@@ -317,3 +317,34 @@ fn staged_edits() {
     a.discard();
     assert_eq!(a.parts[a.index].mesh.f.len(), n);
 }
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn floating_tools_grow_after_short_panel() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) =
+        pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
+    let mut app = Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    let ctx = Context::default();
+    let height = |app: &mut Editor| {
+        for _ in 0..5 {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1320., 808.))),
+                    ..Default::default()
+                },
+                |ctx| app.ui(ctx),
+            );
+        }
+        ctx.memory(|m| m.area_rect(Id::new("tool window")).unwrap().height())
+    };
+    app.edit_tab(2);
+    let short = height(&mut app);
+    app.edit_tab(4);
+    let hollow = height(&mut app);
+    assert!(
+        hollow > short && hollow > 320.,
+        "short={short} hollow={hollow}"
+    );
+}
