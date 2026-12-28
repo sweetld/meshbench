@@ -12,10 +12,10 @@ install -m755 target/release/meshbench-rs "$dir/usr/bin/"
 cp packaging/meshbench-rs.desktop "$dir/usr/share/applications/"
 cp packaging/meshbench-rs.svg "$dir/usr/share/icons/hicolor/scalable/apps/"
 cp README.md LICENSE NOTICES.txt "$dir/usr/share/doc/meshbench-rs/"
-dpkg-deb --root-owner-group -Zxz -z4 --build "$dir" "$out/meshbench-rs_0.5.1_amd64.deb"
+dpkg-deb --root-owner-group -Zxz -z4 --build "$dir" "$out/meshbench-rs_0.5.2_amd64.deb"
 cp -r "$dir/usr" "$app"
 cp packaging/meshbench-rs.{desktop,svg} "$app/"
 ln -s usr/bin/meshbench-rs "$app/AppRun"
 if [ -n "${APPIMAGETOOL:-}" ]; then
-  ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --runtime-file "$RUNTIME" "$app" "$out/MeshBench-0.5.1-x86_64.AppImage"
+  ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --runtime-file "$RUNTIME" "$app" "$out/MeshBench-0.5.2-x86_64.AppImage"
 fi

@@ -18,6 +18,8 @@ pub struct Part {
     pub name: String,
     pub mesh: Arc<Mesh>,
     pub visible: bool,
+    #[serde(default)]
+    pub groups: std::collections::BTreeMap<String, Arc<Vec<usize>>>,
 }
 impl Part {
     pub fn new(name: &str, m: Mesh) -> Self {
@@ -25,6 +27,7 @@ impl Part {
             name: name.into(),
             mesh: Arc::new(m),
             visible: true,
+            groups: Default::default(),
         }
     }
 }
@@ -414,14 +417,20 @@ impl Mesh {
             *f = f.map(|i| remap[i as usize]);
             let mut k = *f;
             k.sort();
-            k[0] != k[1] && k[1] != k[2] && seen.insert(k)
+            let [a, b, c] = f.map(|v| self.p[v as usize]);
+            (b - a).cross(c - a).length_squared() > 0. && seen.insert(k)
         });
         self.compact();
-        let mut next: HashMap<u32, u32> = self
-            .edges()
-            .values()
-            .filter_map(|&(count, [a, b])| (count == 1).then_some((a, b)))
-            .collect();
+        self.orient_neighbours();
+        let mut next = HashMap::new();
+        let mut incoming = HashSet::new();
+        for (count, [a, b]) in self.edges().into_values() {
+            if count == 1 && (next.insert(a, b).is_some() || !incoming.insert(b)) {
+                // Avoid capping a branching or inconsistently wound boundary.
+                next.clear();
+                break;
+            }
+        }
         while let Some(&start) = next.keys().next() {
             let mut path = vec![start];
             while let Some(x) = next.remove(path.last().unwrap()) {
@@ -795,5 +804,140 @@ impl Mesh {
         out.check()?;
         out.manifold()?;
         Ok(out)
+    }
+}
+
+impl Mesh {
+    fn orient_neighbours(&mut self) {
+        let mut owners = HashMap::<_, Vec<(usize, bool)>>::new();
+        for (i, &[a, b, c]) in self.f.iter().enumerate() {
+            for (x, y) in [(a, b), (b, c), (c, a)] {
+                owners.entry(edge(x, y)).or_default().push((i, x < y));
+            }
+        }
+        let mut adj = vec![Vec::new(); self.f.len()];
+        for group in owners.values() {
+            if let &[(i, x), (j, y)] = group.as_slice() {
+                adj[i].push((j, x == y));
+                adj[j].push((i, x == y));
+            }
+        }
+        let mut flips = vec![None; self.f.len()];
+        for start in 0..self.f.len() {
+            if flips[start].is_some() {
+                continue;
+            }
+            flips[start] = Some(false);
+            let mut stack = vec![start];
+            while let Some(i) = stack.pop() {
+                for &(j, diff) in &adj[i] {
+                    if flips[j].is_none() {
+                        flips[j] = Some(flips[i].unwrap() ^ diff);
+                        stack.push(j);
+                    }
+                }
+            }
+        }
+        for (tri, flip) in self.f.iter_mut().zip(flips) {
+            if flip == Some(true) {
+                tri.swap(1, 2);
+            }
+        }
+    }
+    pub fn bridge(&self, selected: &HashSet<usize>) -> Result<Self> {
+        let mut out = self.subset(selected, false);
+        let mut next = std::collections::BTreeMap::new();
+        let mut ends = HashSet::new();
+        for (_, (count, [a, b])) in out.edges() {
+            if count > 2 {
+                return Err("Non-manifold edge. Repair the mesh first.".into());
+            }
+            if count == 1 && (next.insert(a, b).is_some() || !ends.insert(b)) {
+                return Err("Rims must be separate, consistently oriented loops.".into());
+            }
+        }
+        let mut loops = Vec::new();
+        while let Some(&start) = next.keys().next() {
+            let mut ring = Vec::new();
+            let mut v = start;
+            loop {
+                ring.push(v);
+                v = next
+                    .remove(&v)
+                    .ok_or("Open chain found. Repair the mesh first.")?;
+                if v == start {
+                    break;
+                }
+            }
+            loops.push(ring);
+        }
+        let [a, b] = loops.as_mut_slice() else {
+            return Err("Bridge needs exactly two open rims on one object. Select two patches or clear the selection to use existing holes.".into());
+        };
+        let n = a.len();
+        if n != b.len() || n < 3 {
+            return Err(format!(
+                "Rim edges: {} and {}. Counts must match.",
+                n,
+                b.len()
+            ));
+        }
+        if n > 4096 {
+            return Err("Reduce the mesh to 4096 or fewer edges per rim.".into());
+        }
+        b.reverse();
+        let cost = |k: usize| {
+            (0..n)
+                .map(|i| {
+                    out.p[a[i] as usize].distance_squared(out.p[b[(i + k) % n] as usize]) as f64
+                })
+                .sum::<f64>()
+        };
+        let offset = (0..n)
+            .map(|k| (k, cost(k)))
+            .min_by(|x, y| x.1.total_cmp(&y.1))
+            .unwrap()
+            .0;
+        b.rotate_left(offset);
+        for i in 0..n {
+            let j = (i + 1) % n;
+            for face in [[a[j], a[i], b[i]], [a[j], b[i], b[j]]] {
+                let [x, y, z] = face.map(|v| out.p[v as usize]);
+                if (y - x).cross(z - x).length_squared() <= 0. {
+                    return Err("Overlapping rims would create a zero-area triangle.".into());
+                }
+                out.f.push(face);
+            }
+        }
+        if out.edges().values().any(|e| e.0 != 2) {
+            return Err("Bridge intersects existing edges. Choose different patches.".into());
+        }
+        out.manifold()?;
+        Ok(out)
+    }
+}
+impl Part {
+    pub fn remap_removed(&mut self, removed: &HashSet<usize>) {
+        if self.groups.is_empty() {
+            return;
+        }
+        let mut map = Vec::with_capacity(self.mesh.f.len());
+        let mut count = 0;
+        for i in 0..self.mesh.f.len() {
+            map.push(if removed.contains(&i) {
+                None
+            } else {
+                count += 1;
+                Some(count - 1)
+            });
+        }
+        self.groups.retain(|_, ids| {
+            *ids = Arc::new(
+                ids.iter()
+                    .filter_map(|&id| map.get(id).copied().flatten())
+                    .collect(),
+            );
+            !ids.is_empty()
+        });
     }
 }

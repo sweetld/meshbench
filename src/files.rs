@@ -57,7 +57,13 @@ pub fn load(path: &Path) -> Result<Vec<Part>> {
         "mb3" => {
             let parts: Vec<Part> = serde_json::from_reader(file).map_err(err)?;
             for p in &parts {
-                p.mesh.check()?
+                p.mesh.check()?;
+                if p.groups
+                    .values()
+                    .any(|ids| ids.iter().any(|&i| i >= p.mesh.f.len()))
+                {
+                    return Err("Project contains invalid face group indices.".into());
+                }
             }
             return Ok(parts);
         }

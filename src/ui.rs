@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.5.1")
+                        RichText::new("MeshBench  0.5.2")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -528,10 +528,15 @@ impl Editor {
                 if let Some(m) = &self.preview {
                     scene[self.index].mesh = Arc::new(m.clone())
                 }
+                let empty = HashSet::new();
                 self.buffers = Some(Arc::new(self.gpu.upload(
                     &scene,
                     active,
-                    &self.selected,
+                    if self.studio.stage.is_some() {
+                        &empty
+                    } else {
+                        &self.selected
+                    },
                     self.colour,
                     (self.tool == "Analysis" && self.overhang).then_some(self.s.angle),
                     &self.thickness,
@@ -829,13 +834,14 @@ impl Editor {
                 self.record();
                 self.stroke = true
             }
+            let adaptive = self.s.adaptive && self.parts[self.index].groups.is_empty();
             Arc::make_mut(&mut self.parts[self.index].mesh).sculpt(
                 pt,
                 n,
                 self.s.radius,
                 self.s.strength * if shift { -1. } else { 1. },
                 self.s.brush,
-                self.s.adaptive,
+                adaptive,
                 &self.brush_options,
                 self.stroke_center,
             );
@@ -912,6 +918,65 @@ impl Editor {
                         self.selected.clear();
                         self.buffers = None
                     }
+                    section(ui, "Face groups");
+                    ui.add(
+                        TextEdit::singleline(&mut self.studio.group_name)
+                            .hint_text("Group name")
+                            .char_limit(48)
+                            .desired_width(180.),
+                    );
+                    let key = self.studio.group_name.trim().to_owned();
+                    let exists = self.parts[self.index].groups.contains_key(&key);
+                    if ui
+                        .add_enabled(
+                            !key.is_empty() && !self.selected.is_empty(),
+                            Button::new(if exists {
+                                "Replace group"
+                            } else {
+                                "Save selection"
+                            }),
+                        )
+                        .clicked()
+                    {
+                        self.record();
+                        let mut ids: Vec<_> = self.selected.iter().copied().collect();
+                        ids.sort_unstable();
+                        self.parts[self.index].groups.insert(key, Arc::new(ids));
+                        self.studio.group_name.clear();
+                    }
+                    for name in self.parts[self.index]
+                        .groups
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                    {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_sized([145., 24.], Button::new(&name).truncate())
+                                .on_hover_text("Recall these faces")
+                                .clicked()
+                            {
+                                self.selected = self.parts[self.index].groups[&name]
+                                    .iter()
+                                    .copied()
+                                    .collect();
+                                self.buffers = None;
+                            }
+                            if ui
+                                .small_button("×")
+                                .on_hover_text("Delete group only")
+                                .clicked()
+                            {
+                                self.record();
+                                self.parts[self.index].groups.remove(&name);
+                            }
+                        });
+                    }
+                    section(ui, "Bridge");
+                    ui.label("Use two open rims or select two patches on this object. Edge counts must match.");
+                    if button(ui, "Preview bridge") {
+                        self.start("Bridge");
+                    }
                     section(ui, "Extrude outwards");
                     ui.add(
                         DragValue::new(&mut self.studio.distance)
@@ -953,8 +1018,13 @@ impl Editor {
                             ui.selectable_value(&mut self.brush_options.mirror, i, *label);
                         }
                     });
-                    ui.checkbox(&mut self.s.adaptive, "Adaptive subdivision");
-                    if self.s.adaptive {
+                    let grouped = !self.parts[self.index].groups.is_empty();
+                    if grouped {
+                        ui.label("Subdivision paused to preserve face groups.");
+                    } else {
+                        ui.checkbox(&mut self.s.adaptive, "Adaptive subdivision");
+                    }
+                    if self.s.adaptive && !grouped {
                         ui.horizontal_wrapped(|ui| {
                             for (i, label) in ["Coarse", "Fine", "Extra fine"].iter().enumerate() {
                                 ui.selectable_value(&mut self.brush_options.detail, i, *label);
@@ -1151,7 +1221,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.1");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.5.2");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

@@ -18,6 +18,7 @@ fn files_round_trip() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut parts = vec![Part::new("First", cube()), Part::new("Second", cube())];
     parts[1].visible = false;
+    parts[0].groups.insert("Top".into(), Arc::new(vec![0, 1]));
     for ext in ["stl", "obj", "off", "ply", "glb", "mb3"] {
         let p = dir.join(format!("mesh.{ext}"));
         let project = ext == "mb3";
@@ -27,6 +28,7 @@ fn files_round_trip() {
         assert!(m[0].mesh.manifold().is_ok());
         if project {
             assert!(!m[1].visible);
+            assert_eq!(m[0].groups, parts[0].groups);
             assert_eq!(m[1].name, "Second")
         }
     }
@@ -289,6 +291,12 @@ fn staged_edits() {
     };
     a.add(Part::new("A", cube()));
     assert_eq!(a.parts.len(), 1);
+    a.parts[0]
+        .groups
+        .insert("Saved".into(), Arc::new(vec![0, 1]));
+    stage(&mut a, "Repair");
+    a.discard();
+    assert_eq!(a.parts[0].groups.len(), 1);
     a.edit_tab(0);
     a.studio.snap = true;
     a.studio.step = 2.;
@@ -317,6 +325,7 @@ fn staged_edits() {
     a.apply();
     assert_eq!(volume(&a), 4000.);
     a.undo(false);
+    assert_eq!(a.parts[0].groups.len(), 1);
     assert_eq!(volume(&a), 8000.);
     a.edit_tab(4);
     a.s.res = 32.;
@@ -495,4 +504,40 @@ fn adaptive_detail_and_brush_shapes() {
         Vec3::ZERO,
     );
     assert!(m.p[0].x < 1. && m.p[0].z == 0.);
+}
+
+#[test]
+fn bridge_pair_and_repair_winding() {
+    let mut m = cube();
+    let mut second = cube();
+    second.transform(Mat4::from_translation(Vec3::Z * 30.));
+    m.append(&second);
+    let sel: HashSet<_> = (0..m.f.len())
+        .filter(|&i| m.tri(i).iter().all(|v| v.z == 20.) || m.tri(i).iter().all(|v| v.z == 30.))
+        .collect();
+    assert_eq!(sel.len(), 4);
+    let result = m.bridge(&sel).unwrap();
+    assert_eq!(result.manifold().unwrap().volume().round(), 20000.);
+    assert!(result.edges().values().all(|e| e.0 == 2));
+    let holes = m.subset(&sel, false);
+    assert_eq!(holes.bridge(&HashSet::new()).unwrap().f, result.f);
+    assert!(cube().bridge(&HashSet::new()).is_err());
+    let mut bad = cube();
+    bad.f[3].swap(0, 1);
+    bad.f.push(bad.f[0]);
+    bad.repair();
+    assert_eq!(bad.manifold().unwrap().volume().round(), 8000.);
+}
+#[test]
+fn group_remapping_and_compatibility() {
+    let mut part = Part::new("example", cube());
+    let mut old = serde_json::to_value(&part).unwrap();
+    old.as_object_mut().unwrap().remove("groups");
+    assert!(serde_json::from_value::<Part>(old)
+        .unwrap()
+        .groups
+        .is_empty());
+    part.groups.insert("rim".into(), Arc::new(vec![1, 3, 4, 8]));
+    part.remap_removed(&HashSet::from([0, 3, 5]));
+    assert_eq!(*part.groups["rim"], vec![0, 2, 5]);
 }

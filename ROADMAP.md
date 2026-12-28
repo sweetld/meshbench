@@ -11,7 +11,9 @@ Orientation cube, floating tools, rotation and scale handles, live cutting plane
 
 0.5.1 adds pinch, crease, variable hardness, mirrored strokes, normal filtering and adaptive local subdivision.
 
-Remaining geometry work includes GPU brush evaluation with CPU fallback, adaptive edge collapse and remeshing, repair and boolean improvements, bridging and persistent face groups.
+0.5.2 adds persistent named face groups, matching-rim bridges, winding correction and repair previews.
+
+Remaining geometry work includes GPU brush evaluation with CPU fallback, adaptive edge collapse, remeshing, unequal-rim bridging and more robust handling of self-intersections and booleans.
 
 ## 0.6 — printing
 Branching supports, improved packing and orientation, thickness heatmaps, slicing previews, printer profiles and material estimates.

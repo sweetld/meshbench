@@ -1,12 +1,14 @@
 use super::*;
 use std::f32::consts::{PI, TAU};
 pub struct Stage {
+    pub counts: std::cell::OnceCell<((usize, usize), (usize, usize))>,
     pub parts: Scene,
     pub index: usize,
     pub name: String,
 }
 pub struct Studio {
     pub stage: Option<Stage>,
+    pub group_name: String,
     pub tab: usize,
     pub mode: usize,
     pub clip: bool,
@@ -25,6 +27,7 @@ impl Studio {
     pub fn new() -> Self {
         Self {
             stage: None,
+            group_name: String::new(),
             tab: 0,
             mode: 0,
             clip: false,
@@ -144,6 +147,29 @@ impl Editor {
                 self.parts[self.index].mesh.f.len(),
                 m.f.len()
             ));
+            if name == "Bridge" || name == "Repair" {
+                let counts = |mesh: &Mesh| {
+                    let edges = mesh.edges();
+                    (
+                        edges.values().filter(|e| e.0 == 1).count(),
+                        edges.values().filter(|e| e.0 > 2).count(),
+                    )
+                };
+                let &((a, b), (x, y)) = st
+                    .counts
+                    .get_or_init(|| (counts(&self.parts[self.index].mesh), counts(m)));
+                ui.label(format!("Boundary edges  {a} → {x}"));
+                ui.label(format!("Non-manifold edges  {b} → {y}"));
+                if x + y > 0 {
+                    ui.colored_label(Color32::DARK_RED, "Open or non-manifold edges remain.");
+                }
+            }
+            if self.parts[self.index].groups.len() > st.parts[st.index].groups.len() {
+                ui.colored_label(
+                    Color32::DARK_RED,
+                    "Applying removes face groups that cannot be mapped.",
+                );
+            }
             if name == "Hollow" {
                 ui.label(format!("Wall target  {:.2} mm", self.s.wall));
                 ui.checkbox(&mut self.studio.clip, "Inspect cross-section");
@@ -435,7 +461,7 @@ impl Editor {
             }
             _ => {
                 ui.heading("Surface tools");
-                ui.label("Applies immediately. Ctrl+Z undoes.");
+                ui.label("Repair shows a preview. Other tools apply immediately.");
                 for (n, h) in [
                     (
                         "Repair",
@@ -451,7 +477,10 @@ impl Editor {
                     ),
                 ] {
                     if ui
-                        .add_sized([216., 28.], Button::new(n))
+                        .add_sized(
+                            [216., 28.],
+                            Button::new(if n == "Repair" { "Preview repair" } else { n }),
+                        )
                         .on_hover_text(h)
                         .clicked()
                     {

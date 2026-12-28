@@ -357,6 +357,7 @@ impl Editor {
                 return;
             }
             self.record();
+            self.parts[self.index].remap_removed(&self.selected);
             self.parts[self.index].mesh = Arc::new(m)
         } else {
             self.record();
@@ -409,6 +410,7 @@ impl Editor {
         let mut parts = self.parts.clone();
         let i = self.index;
         let s = self.s.clone();
+        let bridge = (name == "Bridge").then(|| self.selected.clone());
         let extrusion = (name == "Extrude").then(|| (self.selected.clone(), self.studio.distance));
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -443,6 +445,21 @@ impl Editor {
                                 "Subtract" => a.difference(&b),
                                 _ => a.intersection(&b),
                             })
+                        }
+                        if name == "Append" {
+                            let offset = m.f.len();
+                            for (key, ids) in parts[s.other].groups.clone() {
+                                let mut label = key.clone();
+                                let mut n = 2;
+                                while parts[i].groups.contains_key(&label) {
+                                    label = format!("{key} ({n})");
+                                    n += 1;
+                                }
+                                parts[i].groups.insert(
+                                    label,
+                                    Arc::new(ids.iter().map(|id| id + offset).collect()),
+                                );
+                            }
                         }
                         parts.remove(s.other);
                         if s.other < i {
@@ -483,6 +500,7 @@ impl Editor {
                     "Smooth" => out.smooth(),
                     "Flip normals" => out.flip(),
                     "Repair" => out.repair(),
+                    "Bridge" => out = m.bridge(bridge.as_ref().unwrap())?,
                     "Largest shell" => {
                         out = Mesh::from(
                             m.manifold()?
@@ -526,6 +544,13 @@ impl Editor {
                     _ => return Err("Unknown operation".into()),
                 }
                 out.check()?;
+                if let Some(removed) = bridge.as_ref() {
+                    parts[j].remap_removed(removed);
+                } else if !matches!(name, "Extrude" | "Mirror" | "Flip normals" | "Append")
+                    && parts[j].mesh.f != out.f
+                {
+                    parts[j].groups.clear();
+                }
                 parts[j].mesh = Arc::new(out);
                 Ok(JobResult::Scene(parts, j))
             };
@@ -549,6 +574,8 @@ impl Editor {
                                 "Hollow"
                                     | "Plane cut"
                                     | "Extrude"
+                                    | "Repair"
+                                    | "Bridge"
                                     | "Union"
                                     | "Subtract"
                                     | "Intersect"
@@ -561,6 +588,7 @@ impl Editor {
                                     self.s.reverse = true
                                 }
                                 self.studio.stage = Some(studio::Stage {
+                                    counts: Default::default(),
                                     name,
                                     parts,
                                     index: i,
