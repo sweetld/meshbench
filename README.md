@@ -1,6 +1,10 @@
-# MeshBench Rust 0.9.0
+# MeshBench Rust 1.0.0-rc.1
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## 1.0.0-rc.1 — project safety
+
+An asterisk beside the version shows unsaved changes. Press Ctrl+S to save an MB3 project. Exporting a mesh leaves the project marked as edited. Project saves and background checkpoints now check geometry and face group indices before writing, use independent temporary files and buffer larger writes. If a save fails, keep the editor open and save a copy under another name after correcting any reported geometry errors.
 
 ## Changes in 0.9.0
 
@@ -88,13 +92,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.9.0_amd64.deb
+    sudo apt install ./meshbench-rs_1.0.0-rc.1_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.9.0-x86_64.AppImage
-    ./MeshBench-0.9.0-x86_64.AppImage
+    chmod +x MeshBench-1.0.0-rc.1-x86_64.AppImage
+    ./MeshBench-1.0.0-rc.1-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 

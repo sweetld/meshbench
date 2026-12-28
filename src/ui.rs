@@ -282,7 +282,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.9.0")
+                        RichText::new(format!("MeshBench {}{}",env!("CARGO_PKG_VERSION"), if self.edited {" *"} else {""}))
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -1373,7 +1373,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.9.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nM  Measure      Shift+F  Focus object      F2  Rename\nClick an object with no tool active to select it. Double-click to focus.\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading(concat!("MeshBench ",env!("CARGO_PKG_VERSION")));ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nM  Measure      Shift+F  Focus object      F2  Rename\nClick an object with no tool active to select it. Double-click to focus.\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

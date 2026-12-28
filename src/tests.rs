@@ -909,3 +909,25 @@ fn workspace_measure_focus_and_manage() {
     a.apply();
     assert_eq!(a.parts[0].mesh.center(), target);
 }
+
+#[test]
+fn invalid_save_preserves_project() {
+    let path = std::env::temp_dir().join(format!("saved-{}.mb3", std::process::id()));
+    files::save(&path, &[Part::new("Safe", cube())]).unwrap();
+    let mut bad = cube();
+    bad.p[0].x = f32::NAN;
+    assert!(files::save(&path, &[Part::new("Bad", bad)]).is_err());
+    assert_eq!(files::load(&path).unwrap()[0].name, "Safe");
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn stale_temp_does_not_block_save() {
+    let path = std::env::temp_dir().join(format!("stale-{}.mb3", std::process::id()));
+    let stale = path.with_extension(format!("mbtmp-{}", std::process::id()));
+    std::fs::write(&stale, b"old").unwrap();
+    files::save(&path, &[Part::new("Fresh", cube())]).unwrap();
+    assert_eq!(std::fs::read(&stale).unwrap(), b"old");
+    assert_eq!(files::load(&path).unwrap()[0].name, "Fresh");
+    std::fs::remove_file(stale).unwrap();
+    std::fs::remove_file(path).unwrap();
+}

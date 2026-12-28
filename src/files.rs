@@ -50,21 +50,25 @@ fn node(n: gltf::Node, b: &[u8], world: Mat4, m: &mut Mesh) -> Result<()> {
     }
     Ok(())
 }
+fn validate_project(parts: &[Part]) -> Result<()> {
+    for p in parts {
+        p.mesh.check()?;
+        if p.groups
+            .values()
+            .any(|ids| ids.iter().any(|&i| i >= p.mesh.f.len()))
+        {
+            return Err("Project contains invalid face group indices.".into());
+        }
+    }
+    Ok(())
+}
 pub fn load(path: &Path) -> Result<Vec<Part>> {
     let mut file = BufReader::new(File::open(path).map_err(err)?);
     let mut m = Mesh::default();
     match ext(path).as_str() {
         "mb3" => {
             let parts: Vec<Part> = serde_json::from_reader(file).map_err(err)?;
-            for p in &parts {
-                p.mesh.check()?;
-                if p.groups
-                    .values()
-                    .any(|ids| ids.iter().any(|&i| i >= p.mesh.f.len()))
-                {
-                    return Err("Project contains invalid face group indices.".into());
-                }
-            }
+            validate_project(&parts)?;
             return Ok(parts);
         }
         "stl" => {
@@ -224,8 +228,20 @@ pub fn save(path: &Path, parts: &[Part]) -> Result<()> {
     if !["stl", "obj", "off", "ply", "glb", "mb3"].contains(&kind.as_str()) {
         return Err("Use .stl .obj .ply .off .glb or .mb3".into());
     }
-    let tmp = path.with_extension(format!("mbtmp-{}", std::process::id()));
-    let mut w = BufWriter::new(File::create_new(&tmp).map_err(err)?);
+    if kind == "mb3" {
+        validate_project(parts)?;
+    }
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let tmp = path.with_file_name(format!(
+        ".meshbench-{}-{nonce}-{id}.tmp",
+        std::process::id()
+    ));
+    let mut w = BufWriter::with_capacity(262144, File::create_new(&tmp).map_err(err)?);
     let result = (|| -> std::io::Result<()> {
         if kind == "mb3" {
             serde_json::to_writer(&mut w, parts)?
