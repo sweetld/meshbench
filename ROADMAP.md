@@ -24,5 +24,8 @@ Optional GPU brush deformation with CPU fallback, indexed brush selection, selec
 ## 0.8 — surface editing
 Target-length refinement for closed solids, size-limited hole filling, optional Boolean input repair and retention of the second operand. Spatially filtered deformation for four brushes and reduced temporary mesh allocation. Follow up with hardware measurements and handling of self-intersecting inputs.
 
+## 0.9 — measurement and positioning
+Two-point measurements, vertex snapping, orthographic scale bar, absolute positioning, viewport picking, focus, isolation and object renaming. Follow up with saved annotations and hardware compatibility testing.
+
 ## 1.0 — release
 Stress testing and benchmarks, user manual, signed packages and an optional user-initiated update check. Preserve offline operation and avoid telemetry.

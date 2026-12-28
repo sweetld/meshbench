@@ -253,12 +253,26 @@ impl Editor {
                         "Drag a square to resize. The centre scales all axes.",
                     ][self.studio.mode],
                 );
+                if self.studio.mode == 0 {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.workspace.absolute, false, "Offset");
+                        ui.selectable_value(&mut self.workspace.absolute, true, "World centre");
+                    });
+                }
+                let absolute = self.studio.mode == 0 && self.workspace.absolute;
+                let origin = if absolute {
+                    self.parts[self.index].mesh.center()
+                } else {
+                    Vec3::ZERO
+                };
+                let mut position = self.s.shift + origin;
                 let mut changed = false;
                 for i in 0..3 {
                     ui.horizontal(|ui| {
                         ui.colored_label(RGB[i], ["X", "Y", "Z"][i]);
                         let f = match self.studio.mode {
-                            0 => DragValue::new(&mut self.s.shift[i])
+                            0 => DragValue::new(&mut position[i])
+                                .max_decimals(4)
                                 .speed(0.1)
                                 .suffix(" mm"),
                             1 => DragValue::new(&mut self.s.rot[i]).speed(0.5).suffix("°"),
@@ -272,6 +286,9 @@ impl Editor {
                             .on_hover_text("Drag to change or click to type a value")
                             .changed();
                     });
+                }
+                if changed && self.studio.mode == 0 {
+                    self.s.shift = position - origin;
                 }
                 if self.studio.mode == 2 {
                     ui.horizontal(|ui| {

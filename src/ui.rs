@@ -234,7 +234,16 @@ impl Editor {
                     if i.key_pressed(Key::Enter) && self.preview.is_some() {
                         self.apply()
                     }
-                    if i.key_pressed(Key::F) {
+                    if i.key_pressed(Key::M) {
+                        self.choose("Measure");
+                    }
+                    if i.key_pressed(Key::F2) && !self.parts.is_empty() {
+                        self.browser = true;
+                        self.workspace.rename = Some(self.parts[self.index].name.clone());
+                    }
+                    if i.key_pressed(Key::F) && i.modifiers.shift {
+                        self.focus_object();
+                    } else if i.key_pressed(Key::F) {
                         self.fit()
                     }
                     if i.key_pressed(Key::W) {
@@ -273,7 +282,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.8.1")
+                        RichText::new("MeshBench  0.9.0")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -351,6 +360,7 @@ impl Editor {
                         }
                         ui.toggle_value(&mut self.wire, "Wireframe");
                         ui.toggle_value(&mut self.grid, "Grid");
+                        if ui.selectable_label(self.tool=="Measure","Measure").on_hover_text("Measure two surface points (M)").clicked(){self.choose("Measure");}
                     });
                 });
             });
@@ -455,6 +465,11 @@ impl Editor {
             let resp = ui.allocate_rect(r, Sense::click_and_drag());
             let p = ui.painter_at(r);
             if free && !locked && !self.parts.is_empty() {
+                if resp.clicked() && !ctx.input(|i| i.modifiers.ctrl) {
+                    if let Some(pos) = resp.interact_pointer_pos() {
+                        self.viewport_click(r, pos, resp.double_clicked());
+                    }
+                }
                 resp.context_menu(|ui| {
                     ui.strong(&self.parts[self.index].name);
                     for (i, label) in [
@@ -477,6 +492,14 @@ impl Editor {
                     if ui.button("Duplicate").clicked() {
                         self.duplicate();
                         ui.close_menu()
+                    }
+                    if ui.button("Measure").clicked() {
+                        self.choose("Measure");
+                        ui.close_menu();
+                    }
+                    if ui.button("Focus object").clicked() {
+                        self.focus_object();
+                        ui.close_menu();
                     }
                     if ui.button("Fit scene").clicked() {
                         self.fit();
@@ -588,6 +611,9 @@ impl Editor {
         }
         if self.tool == "Edit" && !self.parts.is_empty() {
             self.show_handles(r, p);
+        }
+        if self.tool == "Measure" {
+            self.draw_measure(r, p);
         }
         self.cube(ctx, r);
         if self.studio.stage.is_none()
@@ -721,10 +747,11 @@ impl Editor {
                                     if ui.button("Delete").clicked() {
                                         self.remove(false)
                                     }
-                                    if ui.button("Fit").clicked() {
-                                        self.fit()
+                                    if ui.button("Focus").clicked() {
+                                        self.focus_object()
                                     }
                                 });
+                                self.object_actions(ui);
                             });
                         });
                 });
@@ -790,7 +817,7 @@ impl Editor {
             return;
         }
         let brush = self.studio.stage.is_none() && (self.tool == "Sculpt" || self.tool == "Select");
-        if right || left && !brush {
+        if right || left && !brush && !press && self.tool != "Measure" {
             self.cam.yaw -= delta.x * 0.008;
             self.cam.tilt = (self.cam.tilt + delta.y * 0.008).clamp(-1.5706, 1.5706);
             return;
@@ -926,6 +953,7 @@ impl Editor {
             return;
         }
         match self.tool {
+            "Measure" => self.measure_panel(ui),
             "Select" | "Sculpt" => {
                 if self.tool == "Select" {
                     ui.horizontal_wrapped(|ui| {
@@ -1345,7 +1373,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.8.1");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.9.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nM  Measure      Shift+F  Focus object      F2  Rename\nClick an object with no tool active to select it. Double-click to focus.\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

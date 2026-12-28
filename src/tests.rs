@@ -846,3 +846,66 @@ fn shared_nonmanifold_junction() {
     assert_eq!(out.p.iter().filter(|&&p| p == Vec3::X).count(), 1);
     assert_eq!(out.edges().values().filter(|e| e.0 == 3).count(), 2);
 }
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn workspace_measure_focus_and_manage() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) =
+        pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
+    let mut a = Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    a.add(Part::new("Back", cube()));
+    let mut front = cube();
+    front.transform(Mat4::from_translation(-Vec3::Y * 30.));
+    a.add(Part::new("Front", front));
+    a.index = 0;
+    a.cam = Camera {
+        at: Vec3::Z * 10.,
+        yaw: 0.,
+        tilt: 0.,
+        span: 100.,
+        ortho: false,
+    };
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1408., 880.));
+    for ortho in [false, true] {
+        a.cam.ortho = ortho;
+        a.choose("Measure");
+        for x in [-6., 6.] {
+            let world = Vec3::new(x, -40., 8.);
+            let pos = a.cam.screen(rect, world);
+            let (id, v) = a.pick_visible(rect, pos, false).unwrap();
+            assert_eq!(id, 1);
+            assert!(v.distance(world) < 0.01);
+            let (_, snap) = a.pick_visible(rect, pos, true).unwrap();
+            assert!(a.parts[1].mesh.p.contains(&snap));
+            a.viewport_click(rect, pos, false);
+        }
+        let pts = &a.workspace.points;
+        assert_eq!(pts.len(), 2);
+        assert!((pts[0].distance(pts[1]) - 12.).abs() < 0.01);
+        a.viewport_click(rect, rect.center(), false);
+        assert_eq!(a.workspace.points.len(), 1);
+        assert_eq!(a.index, 0);
+        a.choose("");
+    }
+    a.viewport_click(rect, rect.center(), true);
+    assert_eq!(a.index, 1);
+    assert_eq!(a.cam.at, a.parts[1].mesh.center());
+    a.rename_object("  Foreground  ");
+    assert_eq!(a.parts[1].name, "Foreground");
+    a.undo(false);
+    assert_eq!(a.parts[1].name, "Front");
+    a.index = 0;
+    a.set_visibility(true);
+    assert!(!a.parts[1].visible);
+    assert_eq!(a.pick_visible(rect, rect.center(), false).unwrap().0, 0);
+    a.undo(false);
+    assert!(a.parts[1].visible);
+    a.edit_tab(0);
+    let target = Vec3::new(42.125, -91., 15.);
+    a.s.shift = target - a.parts[0].mesh.center();
+    a.preview();
+    a.apply();
+    assert_eq!(a.parts[0].mesh.center(), target);
+}

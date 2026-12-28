@@ -9,6 +9,7 @@ mod printing;
 mod recovery;
 mod studio;
 mod ui;
+mod workspace;
 use eframe::egui::{self as eg, *};
 use glam::{Mat4, Quat, Vec3};
 use gpu::*;
@@ -101,6 +102,7 @@ struct Dialog {
     confirm: bool,
 }
 struct Editor {
+    workspace: workspace::Workspace,
     studio: studio::Studio,
     gpu: Arc<Gpu>,
     cam: Camera,
@@ -144,6 +146,7 @@ struct Editor {
 impl Editor {
     fn new(gpu: Arc<Gpu>) -> Self {
         Self {
+            workspace: Default::default(),
             studio: studio::Studio::new(),
             gpu,
             cam: Camera {
@@ -243,6 +246,8 @@ impl Editor {
         }
     }
     fn reset(&mut self) {
+        self.workspace.points.clear();
+        self.workspace.rename = None;
         self.last_engine.clear();
         self.missed = None;
         self.studio.stage = None;

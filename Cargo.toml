@@ -1,6 +1,6 @@
 [package]
 name="meshbench-rs"
-version="0.8.1"
+version="0.9.0"
 license="Apache-2.0"
 repository="https://github.com/sweetld/meshbench"
 description="Offline triangle mesh editor for Linux"

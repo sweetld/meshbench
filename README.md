@@ -1,6 +1,13 @@
-# MeshBench Rust 0.8.1
+# MeshBench Rust 0.9.0
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## Changes in 0.9.0
+
+* **Measure (M)** picks two points on visible surfaces, even on different objects. Orbit between clicks. Read the straight-line distance and signed B minus A offsets in millimetres. Snap chooses the closest vertex of the triangle you hit. Back removes the last point. A third click starts over. Measurements are temporary and markers remain visible through geometry. Press O for an orthographic scale bar.
+* With no tool active, click a visible surface to select its object. Double-click to frame it. Shift+F focuses the active object. F fits all visible objects. Esc leaves the tool.
+* **Object Browser (B)** supports Rename (F2), Focus, Isolate and Show all. Isolate hides the other objects, Show all makes every object visible and Ctrl+Z restores the previous visibility. Rename and visibility are saved in MB3 projects.
+* **Edit → Transform → Move** offers Offset and World centre. World centre sets the model's transformation pivot in millimetres, based on the bounding box centre before the current transform. Type values on any axis and choose Apply transform. The underlying mesh uses single-precision coordinates.
 
 ## Changes in 0.8.1
 
@@ -81,13 +88,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.8.1_amd64.deb
+    sudo apt install ./meshbench-rs_0.9.0_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.8.1-x86_64.AppImage
-    ./MeshBench-0.8.1-x86_64.AppImage
+    chmod +x MeshBench-0.9.0-x86_64.AppImage
+    ./MeshBench-0.9.0-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 

@@ -12,6 +12,13 @@ pub fn run(args: &[PathBuf]) {
     let info = ad.get_info();
     app.studio.adapter = format!("{}  ·  {:?}", info.name, info.backend);
     if let Some(t) = args.get(1) {
+        if t.as_os_str() == "Measure" {
+            app.choose("Measure");
+            let rect = eg::Rect::from_min_max(eg::pos2(78., 36.), eg::pos2(1408., 846.));
+            for pos in [eg::pos2(620., 520.), eg::pos2(840., 365.)] {
+                app.viewport_click(rect, pos, false);
+            }
+        }
         if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
             app.choose(name);
             if name == "Select" && args.get(2).and_then(|s| s.to_str()) == Some("patch") {
