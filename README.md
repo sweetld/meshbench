@@ -1,10 +1,18 @@
-# MeshBench Rust 0.6.0
+# MeshBench Rust 0.7.0
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
 
+## Changes in 0.7.0
+
+* **Sculpt → GPU brush (experimental)** opts into compute on hardware adapters. All six brushes support mirrored strokes, hardness and front-facing filtering. Picking, subdivision, normal and neighbour calculations remain on the CPU. Unsupported workloads and failed readbacks use CPU deformation. Software adapters default to CPU.
+* Compare sample times with subdivision off and the same mesh and brush settings. Undo each stroke. Ignore the first GPU sample while the shader compiles. The reading covers the most recent brush calculation including transfers, excluding picking and viewport redraw. Synchronous transfers can make GPU mode slower.
+* **Edit → Reduce → Limit geometric error** enables a meshoptimizer error target in millimetres. The simplifier may retain additional triangles. This is an estimate, not a certified tolerance.
+* Brush selection uses the spatial index to skip distant faces. A dark line marks the outside edges of orange selections.
+* **View → Save preferences** saves display toggles, panel docking, shadows and gloss, build volume, move snapping, brush size, strength, hardness, detail, subdivision, front-facing filtering and GPU preference. Settings load on startup from `$XDG_CONFIG_HOME/meshbench/preferences.json` or `~/.config/meshbench/preferences.json`.
+
 ## Changes in 0.6.0
 
-* **Print → Bed** offers three generic printer sizes and editable width, depth and height in millimetres. Settings last for this session. Preview best orientation checks six directions for support demand and bed contact. It centres the active object. Arrange on bed packs visible parts by footprint, tries quarter turns and centres the result. It can miss valid layouts. A failed layout leaves the scene unchanged.
+* **Print → Bed** offers three generic printer sizes and editable width, depth and height in millimetres. Use View → Save preferences to retain bed dimensions. Preview best orientation checks six directions for support demand and bed contact. It centres the active object. Arrange on bed packs visible parts by footprint, tries quarter turns and centres the result. It can miss valid layouts. A failed layout leaves the scene unchanged.
 * **Print → Supports** previews vertical posts or paired branches for bed-accessible overhangs. Arrange first. Apply creates a separate object. The experimental branches use centreline checks against the active mesh. They can overlap other geometry and have no detachable interface. Check the combined export in your slicer.
 * **Print → Layers** displays horizontal contours for the active object, starting at its base. Choose layer height, then scrub or step through layers. This viewer does not generate toolpaths or G-code.
 * **Print → Material** estimates mass and filament length from signed mesh volume, nominal density and diameter. Use a closed, consistently wound object. The estimate assumes solid fill and excludes separate supports, waste and purge material. Actual consumption depends on slicer settings.
@@ -56,13 +64,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_0.6.0_amd64.deb
+    sudo apt install ./meshbench-rs_0.7.0_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-0.6.0-x86_64.AppImage
-    ./MeshBench-0.6.0-x86_64.AppImage
+    chmod +x MeshBench-0.7.0-x86_64.AppImage
+    ./MeshBench-0.7.0-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 
@@ -70,7 +78,7 @@ If FUSE is unavailable, add --appimage-extract-and-run before any file argument.
 
 * Start with the sample vase. File → New scene clears the scene. Your first import or added shape replaces an untouched sample. Further imports append to the scene. A file path on the command line starts with that file instead of the sample. Paths typed in the file chooser may be absolute.
 * Right drag orbits, middle drag pans, wheel zooms. F fits all visible meshes. O toggles orthographic projection, G the bed, W wireframe, B the browser. Toggle visibility with the checkbox beside each object. Select a row to edit that object.
-* Ctrl+S saves an MB3 project containing mesh geometry, face groups, object names and visibility. This JSON format is specific to this release. Loading a project replaces the scene. Ctrl+E exports the active mesh. File → Export visible combines visible objects without applying a union. Change the filename extension to select STL, OBJ, PLY, OFF or GLB. Geometry only. Units are treated as raw millimetres, including GLB coordinates, with no metre conversion or axis conversion. GLB supports embedded triangle data. OFF and PLY polygon imports use fan triangulation. Save frequently. History and view settings are session-only.
+* Ctrl+S saves an MB3 project containing mesh geometry, face groups, object names and visibility. This JSON format is specific to this release. Loading a project replaces the scene. Ctrl+E exports the active mesh. File → Export visible combines visible objects without applying a union. Change the filename extension to select STL, OBJ, PLY, OFF or GLB. Geometry only. Units are treated as raw millimetres, including GLB coordinates, with no metre conversion or axis conversion. GLB supports embedded triangle data. OFF and PLY polygon imports use fan triangulation. Save frequently. Undo history is session-only.
 * Select and Sculpt use the left mouse. Shift reverses the stroke. The spherical brush can affect both sides of a thin surface. Select → Extract copy duplicates the selected faces. Delete removes selected faces or the active object if nothing is selected. Esc exits the tool. Ctrl+Z and Ctrl+Shift+Z undo and redo up to 20 scene edits.
 * Add shapes using Meshmix. Edit previews movement, rotation and uniform or per-axis scaling. Drag the coloured arrow tips or click numeric values to type. Apply transform commits. Reset discards the preview. Apply changes before switching tool, selecting another part, exporting or saving. Running another geometry operation commits the transform. Plane cut can retain either side of a world-axis plane. For Subtract, the active object is the target. Booleans consume both input objects. They need closed, consistently oriented surfaces.
 * Subdivide adds vertices. Reduce uses a target percentage to retain. Repair welds exact duplicates, drops duplicate faces, closes simple boundary loops with triangle fans and corrects a globally reversed winding. Inspect after repair. Non-planar or complex holes and self-intersections can give poor results. Make solid and Hollow approximate the interior by sampling a signed distance field. Raise resolution for small details. Drain hole bores upwards from the centre of the bottom bounding face.

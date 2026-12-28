@@ -273,7 +273,7 @@ impl Editor {
                         ui.disable()
                     }
                     ui.label(
-                        RichText::new("MeshBench  0.6.0")
+                        RichText::new("MeshBench  0.7.0")
                             .size(17.)
                             .strong()
                             .color(INK),
@@ -315,6 +315,7 @@ impl Editor {
                         ui.checkbox(&mut self.wire, "Wireframe");
                         ui.checkbox(&mut self.browser, "Object Browser");
                         ui.checkbox(&mut self.cam.ortho, "Orthographic");
+                        ui.separator();if ui.button("Save preferences").on_hover_text("Use current display, printer bed, snapping and brush settings at startup").clicked(){self.message=match self.save_preferences(){Ok(())=>"Preferences saved".into(),Err(e)=>format!("Could not save preferences: {e}")};ui.close_menu();}
                     });
                     if ui.button("Help").clicked() {
                         self.help = true
@@ -826,7 +827,10 @@ impl Editor {
                 }
                 return;
             }
-            for j in 0..m.f.len() {
+            let mut candidates = Vec::new();
+            tree.near(pt, self.s.radius, &mut candidates);
+            candidates.push(i);
+            for j in candidates {
                 let [a, b, c] = m.tri(j);
                 if j == i || ((a + b + c) / 3.).distance(pt) < self.s.radius {
                     if shift {
@@ -846,7 +850,8 @@ impl Editor {
                 self.stroke = true
             }
             let adaptive = self.s.adaptive && self.parts[self.index].groups.is_empty();
-            Arc::make_mut(&mut self.parts[self.index].mesh).sculpt(
+            let started = std::time::Instant::now();
+            let computed = Arc::make_mut(&mut self.parts[self.index].mesh).sculpt(
                 pt,
                 n,
                 self.s.radius,
@@ -855,6 +860,17 @@ impl Editor {
                 adaptive,
                 &self.brush_options,
                 self.stroke_center,
+            );
+            let engine = if computed {
+                "GPU"
+            } else if self.brush_options.compute.is_some() {
+                "CPU fallback"
+            } else {
+                "CPU"
+            };
+            self.last_engine = format!(
+                "{engine} · {:.2} ms/sample",
+                started.elapsed().as_secs_f64() * 1000.
             );
             let mut tree = self.tree.take();
             self.invalidate();
@@ -1014,6 +1030,14 @@ impl Editor {
                         self.remove(true)
                     }
                 } else {
+                    let mut use_gpu = self.brush_options.compute.is_some();
+                    if ui.add_enabled(self.compute.is_some(),Checkbox::new(&mut use_gpu,"GPU brush (experimental)")).on_hover_text("Only deformation runs on the GPU. Data transfer may be slower than CPU sculpting.").changed(){
+                        self.brush_options.compute=if use_gpu{self.compute.clone()}else{None};
+                        self.last_engine.clear();
+                    }
+                    if !self.last_engine.is_empty() {
+                        ui.label(&self.last_engine);
+                    }
                     ui.label("Strength");
                     ui.add(Slider::new(&mut self.s.strength, 0.01..=1.));
                     ui.label("Hardness");
@@ -1275,7 +1299,7 @@ impl Editor {
             });
         }
         if self.help {
-            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.6.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
+            Modal::new("help".into()).show(ctx,|ui|{ui.heading("MeshBench   0.7.0");ui.label(&self.diagnostics);ui.label("S  Select     T  Transform     Enter  Apply     Ctrl+A  All     Ctrl+I  Invert");ui.separator();ui.label("Right drag to orbit   •   Middle drag to pan   •   Wheel to zoom\nF  Fit      G  Grid      B  Browser      W  Wireframe      O  Orthographic\nCtrl+O  Import      Ctrl+S  Save project      Ctrl+E  Export\nCtrl+Z  Undo      Ctrl+Shift+Z  Redo      Esc  Leave tool\n\nImport replaces an untouched demo. Further meshes are added.\nEdit previews use Enter to apply and Esc to cancel.\nRight-click the view for tools. Drag the panel header to move it.");
  if ui.button("Close").clicked(){self.help=false}});
         }
         if let Some(mut d) = self.dialog.take() {

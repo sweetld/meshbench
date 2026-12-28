@@ -59,7 +59,7 @@ pub struct Gpu {
 impl Gpu {
     pub fn new(device: &Device, fmt: TextureFormat) -> Arc<Self> {
         let shader = device.create_shader_module(include_wgsl!("mesh.wgsl"));
-        let attrs = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x3];
+        let attrs = vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Float32x4];
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: None,
             layout: None,
@@ -67,7 +67,7 @@ impl Gpu {
                 module: &shader,
                 entry_point: Some("vs"),
                 buffers: &[VertexBufferLayout {
-                    array_stride: 36,
+                    array_stride: 40,
                     step_mode: VertexStepMode::Vertex,
                     attributes: &attrs,
                 }],
@@ -129,8 +129,19 @@ impl Gpu {
             }
             let m = &part.mesh;
             let normals = m.normals();
+            let mut rim = HashSet::new();
+            if j == active {
+                for &i in sel {
+                    let [a, b, c] = m.f[i];
+                    for e in [edge(a, b), edge(b, c), edge(c, a)] {
+                        if !rim.insert(e) {
+                            rim.remove(&e);
+                        }
+                    }
+                }
+            }
             for start in (0..m.f.len()).step_by(250000) {
-                let mut verts: Vec<[f32; 3]> = vec![];
+                let mut verts: Vec<f32> = Vec::with_capacity((m.f.len() - start).min(250000) * 30);
                 for i in start..m.f.len().min(start + 250000) {
                     let n = m.normal(i).normalize_or_zero();
                     let col = if j != active {
@@ -152,13 +163,21 @@ impl Gpu {
                     } else {
                         colour
                     };
+                    // Bits correspond to edges opposite each barycentric coordinate.
+                    let mask = if !rim.is_empty() && sel.contains(&i) {
+                        let [a, b, c] = m.f[i];
+                        rim.contains(&edge(b, c)) as u8
+                            | ((rim.contains(&edge(c, a)) as u8) << 1)
+                            | ((rim.contains(&edge(a, b)) as u8) << 2)
+                    } else {
+                        0
+                    };
                     for &k in &m.f[i] {
                         let vn = normals[k as usize];
-                        verts.extend([
-                            m.p[k as usize].to_array(),
-                            if vn.dot(n) > 0.68 { vn } else { n }.to_array(),
-                            col,
-                        ]);
+                        verts.extend(m.p[k as usize].to_array());
+                        verts.extend(if vn.dot(n) > 0.68 { vn } else { n }.to_array());
+                        verts.extend(col);
+                        verts.push(mask as f32);
                     }
                 }
                 batches.push((
@@ -167,7 +186,7 @@ impl Gpu {
                         contents: bytemuck::cast_slice(&verts),
                         usage: BufferUsages::VERTEX,
                     }),
-                    verts.len() as u32 / 3,
+                    verts.len() as u32 / 10,
                     u32::from(j != active),
                 ))
             }

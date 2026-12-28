@@ -1,8 +1,10 @@
 mod capture;
+mod compute;
 mod files;
 mod gpu;
 mod history;
 mod mesh;
+mod preferences;
 mod printing;
 mod recovery;
 mod studio;
@@ -56,6 +58,8 @@ struct Settings {
     wall: f32,
     res: f32,
     ratio: f32,
+    limit_error: bool,
+    tolerance: f32,
     angle: f32,
     bed: Vec3,
     gap: f32,
@@ -111,6 +115,8 @@ struct Editor {
     browser: bool,
     stroke: bool,
     print_view: printing::PrintView,
+    compute: Option<Arc<compute::Compute>>,
+    last_engine: String,
     brush_options: BrushOptions,
     stroke_center: Vec3,
     edited: bool,
@@ -159,6 +165,8 @@ impl Editor {
                 wall: 2.,
                 res: 64.,
                 ratio: 0.5,
+                limit_error: false,
+                tolerance: 0.1,
                 angle: 45.,
                 bed: Vec3::new(220., 220., 250.),
                 gap: 8.,
@@ -179,6 +187,8 @@ impl Editor {
             browser: true,
             stroke: false,
             print_view: Default::default(),
+            compute: None,
+            last_engine: String::new(),
             brush_options: BrushOptions::default(),
             stroke_center: Vec3::ZERO,
             edited: false,
@@ -502,7 +512,13 @@ impl Editor {
                         }
                         out.refine(None)
                     }
-                    "Reduce" => out.reduce(s.ratio)?,
+                    "Reduce" => {
+                        if s.limit_error {
+                            out.simplify(s.ratio, Some(s.tolerance))?
+                        } else {
+                            out.reduce(s.ratio)?
+                        }
+                    }
                     "Smooth" => out.smooth(),
                     "Flip normals" => out.flip(),
                     "Repair" => out.repair(),
@@ -664,6 +680,14 @@ fn main() -> eframe::Result<()> {
             let rs = cc.wgpu_render_state.as_ref().unwrap();
             let mut app = Editor::new(Gpu::new(&rs.device, rs.target_format));
             let info = rs.adapter.get_info();
+            if matches!(
+                info.device_type,
+                wgpu::DeviceType::DiscreteGpu
+                    | wgpu::DeviceType::IntegratedGpu
+                    | wgpu::DeviceType::VirtualGpu
+            ) {
+                app.compute = Some(Arc::new(compute::Compute::new(&rs.device, &rs.queue)));
+            }
             app.studio.adapter = format!("{}  ·  {:?}", info.name, info.backend);
             app.diagnostics = format!(
                 "{}  •  {:?}  •  {:?}\n{} {}  •  PCI vendor {:04x}",
@@ -674,6 +698,9 @@ fn main() -> eframe::Result<()> {
                 info.driver_info,
                 info.vendor
             );
+            if let Err(e) = app.load_preferences() {
+                app.message = format!("Preferences ignored: {e}");
+            }
             match recovery::state_dir()
                 .ok_or("No local state folder".to_string())
                 .and_then(recovery::Recovery::open)

@@ -41,6 +41,7 @@ pub fn bounds(it: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
 }
 #[derive(Clone, Default)]
 pub struct BrushOptions {
+    pub compute: Option<Arc<crate::compute::Compute>>,
     pub hardness: f32,
     pub front_only: bool,
     pub mirror: usize,
@@ -202,6 +203,9 @@ impl Mesh {
         m
     }
     pub fn reduce(&mut self, ratio: f32) -> Result<()> {
+        self.simplify(ratio, None)
+    }
+    pub fn simplify(&mut self, ratio: f32, error: Option<f32>) -> Result<()> {
         let points: Vec<_> = self.p.iter().map(|p| p.to_array()).collect();
         let data = meshopt::VertexDataAdapter::new(bytemuck::cast_slice(&points), 12, 0)
             .map_err(|e| e.to_string())?;
@@ -209,8 +213,13 @@ impl Mesh {
             self.f.as_flattened(),
             &data,
             (self.f.len() as f32 * ratio) as usize * 3,
-            1.,
-            meshopt::SimplifyOptions::LockBorder,
+            error.unwrap_or(1.),
+            meshopt::SimplifyOptions::LockBorder
+                | if error.is_some() {
+                    meshopt::SimplifyOptions::ErrorAbsolute
+                } else {
+                    meshopt::SimplifyOptions::None
+                },
             None,
         );
         self.f = f.chunks_exact(3).map(|f| [f[0], f[1], f[2]]).collect();
@@ -321,7 +330,7 @@ impl Mesh {
         adaptive: bool,
         options: &BrushOptions,
         center: Vec3,
-    ) {
+    ) -> bool {
         let axis = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z][options.mirror];
         let reflect = |v: Vec3| v - 2. * axis * axis.dot(v);
         let other = center + reflect(pt - center);
@@ -354,6 +363,31 @@ impl Mesh {
             t * t * (3. - 2. * t)
         };
         let other_n = reflect(n);
+        if let Some(engine) = &options.compute {
+            let mode = match kind {
+                "Inflate" => 1.,
+                "Smooth" => 2.,
+                "Flatten" => 3.,
+                "Pinch" => 4.,
+                "Crease" => 5.,
+                _ => 0.,
+            };
+            let params = [
+                pt.extend(r).to_array(),
+                n.extend(strength).to_array(),
+                other.extend(options.hardness).to_array(),
+                other_n.extend(mirrored as u8 as f32).to_array(),
+                [
+                    mode,
+                    options.front_only as u8 as f32,
+                    self.p.len() as f32,
+                    (normals.len() * 3) as f32,
+                ],
+            ];
+            if engine.run(&mut self.p, &normals, &avg, params) {
+                return true;
+            }
+        }
         for (i, p) in self.p.iter_mut().enumerate() {
             let dab = |target: Vec3, normal: Vec3| {
                 let delta = target - *p;
@@ -383,6 +417,7 @@ impl Mesh {
             }
             *p += change * strength;
         }
+        false
     }
     pub fn edges(&self) -> HashMap<[u32; 2], (u32, [u32; 2])> {
         let mut e = HashMap::new();
@@ -556,6 +591,18 @@ impl Bvh {
         } else {
             bounds(self.ids.iter().flat_map(|&i| m.tri(i)))
         };
+    }
+    pub fn near(&self, pt: Vec3, r: f32, out: &mut Vec<usize>) {
+        if pt.distance_squared(pt.clamp(self.lo, self.hi)) > r * r {
+            return;
+        }
+        if let Some(nodes) = &self.children {
+            for node in nodes.iter() {
+                node.near(pt, r, out);
+            }
+        } else {
+            out.extend_from_slice(&self.ids);
+        }
     }
     pub fn hit(&self, m: &Mesh, o: Vec3, d: Vec3) -> Option<(f32, usize)> {
         let mut best = (f32::INFINITY, 0);

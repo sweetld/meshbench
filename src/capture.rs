@@ -14,6 +14,10 @@ pub fn run(args: &[PathBuf]) {
     if let Some(t) = args.get(1) {
         if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
             app.choose(name);
+            if name == "Select" && args.get(2).and_then(|s| s.to_str()) == Some("patch") {
+                let m = &app.parts[0].mesh;
+                app.selected = (0..m.f.len()).filter(|&i| m.tri(i)[0].z > 45.).collect();
+            }
             if name == "Print" {
                 app.print_view.tab = match args.get(2).and_then(|s| s.to_str()) {
                     Some("layers") => 2,

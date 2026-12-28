@@ -1,6 +1,6 @@
 [package]
 name="meshbench-rs"
-version="0.6.0"
+version="0.7.0"
 license="Apache-2.0"
 repository="https://github.com/sweetld/meshbench"
 description="Offline triangle mesh editor for Linux"
@@ -11,7 +11,7 @@ rust-version="1.88"
 eframe={version="0.31.1",default-features=false,features=["wgpu","x11","wayland","default_fonts"]}
 egui-wgpu="0.31.1"
 wgpu="24"
-glam={version="0.30",features=["serde"]}
+glam={version="0.30",features=["serde","bytemuck"]}
 bytemuck={version="1",features=["derive"]}
 rayon="1"
 serde={version="1",features=["derive","rc"]}

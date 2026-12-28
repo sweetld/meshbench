@@ -4,7 +4,7 @@
 Local checkpoints and recovery, diagnostics, selective undo storage and package regression tests. Follow up with profiling on large meshes and interruptible native operations.
 
 ## 0.4 — interaction
-Orientation cube, floating tools, rotation and scale handles, live cutting planes, staged geometry previews, context menus and lighting. Follow up with brush falloff controls, selection boundaries and persistent preferences.
+Orientation cube, floating tools, rotation and scale handles, live cutting planes, staged geometry previews, context menus and lighting.
 
 ## 0.5 — geometry
 0.5.0 adds flat face and shell selection, outward patch extrusion, bounding box alignment and incremental move snapping.
@@ -13,10 +13,13 @@ Orientation cube, floating tools, rotation and scale handles, live cutting plane
 
 0.5.2 adds persistent named face groups, matching-rim bridges, winding correction and repair previews.
 
-Remaining geometry work includes GPU brush evaluation with CPU fallback, adaptive edge collapse, remeshing, unequal-rim bridging and more robust handling of self-intersections and booleans.
+Remaining geometry work includes adaptive edge collapse, remeshing, unequal-rim bridging and more robust handling of self-intersections and booleans.
 
 ## 0.6 — printing
 0.6.0 adds configurable bed presets, packing and orientation, experimental paired branches, thickness heatmaps, cross-section previews and solid-fill material estimates. Follow up with persistent custom profiles, multi-object clearance checks and support interfaces.
+
+## 0.7 — performance and preferences
+Optional GPU brush deformation with CPU fallback, indexed brush selection, selection outlines, persistent preferences and error-limited reduction. Follow up with hardware benchmarks, fewer GPU transfers and large-project profiling.
 
 ## 1.0 — release
 Stress testing and benchmarks, user manual, signed packages and an optional user-initiated update check. Preserve offline operation and avoid telemetry.

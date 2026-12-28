@@ -413,6 +413,16 @@ impl Editor {
                     "{n} → approx. {} triangles",
                     (n as f32 * self.s.ratio).round() as usize
                 ));
+                ui.checkbox(&mut self.s.limit_error, "Limit geometric error");
+                if self.s.limit_error {
+                    ui.add(
+                        DragValue::new(&mut self.s.tolerance)
+                            .range(0.001..=100.)
+                            .speed(0.01)
+                            .suffix(" mm"),
+                    );
+                    ui.label("The simplifier can retain extra triangles to meet its estimated error target.");
+                }
                 ui.label("Open borders are protected. Check fine supports in the preview.");
                 if action(
                     ui,

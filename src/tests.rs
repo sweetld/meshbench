@@ -272,6 +272,15 @@ fn staged_edits() {
         pollster::block_on(adapter.request_device(&Default::default(), None)).unwrap();
     let editor = || Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
     let mut demo = editor();
+    demo.s.bed = Vec3::new(110., 125., 190.);
+    demo.brush_options.detail = 2;
+    demo.grid = false;
+    let prefs = serde_json::to_vec(&demo.preferences()).unwrap();
+    let mut restored = editor();
+    restored.restore_preferences(serde_json::from_slice(&prefs).unwrap());
+    assert_eq!(restored.s.bed, demo.s.bed);
+    assert_eq!(restored.brush_options.detail, 2);
+    assert!(!restored.grid);
     demo.duplicate();
     assert_eq!(demo.parts.len(), 2);
     let mut a = editor();
@@ -582,4 +591,69 @@ fn forked_posts_share_a_trunk() {
     assert!(fork.volume() > 0. && fork.volume() < straight.volume());
     assert!(fork.bounds().0.z.abs() < 0.001);
     assert!(fork.edges().values().all(|e| e.0 == 2));
+}
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn compute_brush_parity() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let ad = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(ad.request_device(&Default::default(), None)).unwrap();
+    let engine = Arc::new(compute::Compute::new(&device, &queue));
+    for mode in ["Draw", "Inflate", "Flatten", "Pinch", "Crease", "Smooth"] {
+        for front in [false, true] {
+            let mut cpu = Mesh::primitive("Sphere", 20.);
+            let mut gpu = cpu.clone();
+            let mut options = BrushOptions {
+                front_only: front,
+                mirror: 1,
+                hardness: 0.25,
+                ..Default::default()
+            };
+            let run = |m: &mut Mesh, opt: &BrushOptions| {
+                m.sculpt(
+                    Vec3::new(3., 0., 19.),
+                    Vec3::Z,
+                    8.,
+                    -0.4,
+                    mode,
+                    false,
+                    opt,
+                    Vec3::Z * 10.,
+                )
+            };
+            assert!(!run(&mut cpu, &options));
+            options.compute = Some(engine.clone());
+            assert!(run(&mut gpu, &options), "{mode} used CPU");
+            for (a, b) in cpu.p.iter().zip(gpu.p) {
+                assert!(a.distance(b) < 0.00002, "{mode} {a} {b}");
+            }
+        }
+    }
+}
+
+#[test]
+fn indexed_selection_matches_scan() {
+    let m = Mesh::vase();
+    let tree = Bvh::build(&m);
+    let pos = m.p[0];
+    let mut ids = Vec::new();
+    tree.near(pos, 5., &mut ids);
+    assert!(ids.len() < m.f.len() / 2);
+    let within = |i: &usize| {
+        let [a, b, c] = m.tri(*i);
+        ((a + b + c) / 3.).distance(pos) < 5.
+    };
+    ids.retain(within);
+    ids.sort_unstable();
+    assert_eq!(ids, (0..m.f.len()).filter(within).collect::<Vec<_>>());
+}
+#[test]
+fn error_limited_reduction() {
+    let mut coarse = Mesh::primitive("Sphere", 40.);
+    let mut fine = coarse.clone();
+    coarse.simplify(0.1, Some(2.)).unwrap();
+    fine.simplify(0.1, Some(0.001)).unwrap();
+    assert!(fine.f.len() > coarse.f.len());
+    assert!(fine.manifold().is_ok());
 }
