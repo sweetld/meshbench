@@ -2,6 +2,7 @@ use super::*;
 
 #[derive(Default)]
 pub struct Workspace {
+    pub draft: String,
     pub points: Vec<Vec3>,
     snap: bool,
     pub absolute: bool,
@@ -97,7 +98,7 @@ impl Editor {
                 self.workspace.points.clear();
             }
         });
-        ui.label("Right drag to orbit between picks. Markers remain visible through surfaces.");
+        self.bookmarks(ui);
     }
     pub fn draw_measure(&self, r: Rect, p: &Painter) {
         if self.cam.ortho {
@@ -236,6 +237,102 @@ impl Editor {
                     self.rename_object(&name);
                 }
             }
+        }
+    }
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct Bookmark {
+    pub name: String,
+    pub camera: Camera,
+    pub pair: Option<[Vec3; 2]>,
+}
+pub type Book = Vec<Bookmark>;
+impl Editor {
+    pub(crate) fn pin(&mut self, pair: Option<[Vec3; 2]>) {
+        let mut name = self.workspace.draft.trim().to_string();
+        if name.is_empty() {
+            let prefix = if pair.is_some() { "Distance" } else { "View" };
+            let mut i = 1;
+            while self.book.iter().any(|b| b.name == format!("{prefix} {i}")) {
+                i += 1;
+            }
+            name = format!("{prefix} {i}");
+        }
+        if self.book.iter().any(|b| b.name == name) {
+            self.message = "Choose a different bookmark name.".into();
+            return;
+        }
+        self.record();
+        self.book.push(Bookmark {
+            name,
+            camera: self.cam,
+            pair,
+        });
+        self.workspace.draft.clear();
+    }
+    pub(crate) fn recall(&mut self, i: usize) {
+        self.cam = self.book[i].camera;
+        self.workspace.points = self.book[i].pair.map(Vec::from).unwrap_or_default();
+    }
+    fn bookmarks(&mut self, ui: &mut Ui) {
+        ui.separator();
+        ui.strong("Project bookmarks");
+        ui.add(
+            TextEdit::singleline(&mut self.workspace.draft)
+                .hint_text("Optional name")
+                .char_limit(48)
+                .desired_width(210.),
+        );
+        ui.horizontal(|ui| {
+            if ui.button("Save view").clicked() {
+                self.pin(None);
+            }
+            let pair: Option<[Vec3; 2]> = self.workspace.points.as_slice().try_into().ok();
+            if ui
+                .add_enabled(pair.is_some(), Button::new("Save distance"))
+                .clicked()
+            {
+                self.pin(pair);
+            }
+        });
+        ui.small("Fixed world points. Ctrl+S saves the project.");
+        let mut open = None;
+        let mut remove = None;
+        ScrollArea::vertical()
+            .id_salt("bookmarks")
+            .max_height(135.)
+            .show(ui, |ui| {
+                for (i, b) in self.book.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .small_button("×")
+                            .on_hover_text("Remove bookmark")
+                            .clicked()
+                        {
+                            remove = Some(i);
+                        }
+                        let label = if let Some([a, c]) = b.pair {
+                            format!("{} · {:.3} mm", b.name, a.distance(c))
+                        } else {
+                            b.name.clone()
+                        };
+                        if ui
+                            .add(Button::new(&label).truncate())
+                            .on_hover_text(&label)
+                            .clicked()
+                        {
+                            open = Some(i);
+                        }
+                    });
+                }
+            });
+        if let Some(i) = open {
+            self.recall(i);
+        }
+        if let Some(i) = remove {
+            self.record();
+            self.book.remove(i);
         }
     }
 }

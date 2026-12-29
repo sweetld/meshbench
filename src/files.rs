@@ -62,14 +62,67 @@ fn validate_project(parts: &[Part]) -> Result<()> {
     }
     Ok(())
 }
+use crate::workspace::Book;
+#[derive(serde::Deserialize)]
+struct Project {
+    parts: Vec<Part>,
+    bookmarks: Book,
+}
+#[derive(serde::Serialize)]
+struct Snapshot<'a> {
+    parts: &'a [Part],
+    bookmarks: &'a Book,
+}
+fn validate_book(book: &Book) -> Result<()> {
+    for b in book {
+        let c = b.camera;
+        if !c.at.is_finite()
+            || !c.span.is_finite()
+            || c.span <= 0.
+            || !c.yaw.is_finite()
+            || !c.tilt.is_finite()
+            || b.pair.is_some_and(|[a, z]| !a.distance(z).is_finite())
+        {
+            return Err("Invalid bookmark coordinates".into());
+        }
+    }
+    Ok(())
+}
+pub fn open_scene(path: &Path) -> Result<(Vec<Part>, Book)> {
+    if ext(path) != "mb3" {
+        return load(path).map(|p| (p, vec![]));
+    }
+    use std::io::BufRead;
+    let mut f = BufReader::new(File::open(path).map_err(err)?);
+    let object = loop {
+        let buf = f.fill_buf().map_err(err)?;
+        if buf.is_empty() {
+            return Err("Empty project".into());
+        }
+        if let Some(first) = buf.iter().find(|b| !b.is_ascii_whitespace()) {
+            break *first == b'{';
+        }
+        let n = buf.len();
+        f.consume(n);
+    };
+    let Project { parts, bookmarks } = if object {
+        serde_json::from_reader(f).map_err(err)?
+    } else {
+        Project {
+            parts: serde_json::from_reader(f).map_err(err)?,
+            bookmarks: vec![],
+        }
+    };
+    validate_project(&parts)?;
+    validate_book(&bookmarks)?;
+    Ok((parts, bookmarks))
+}
 pub fn load(path: &Path) -> Result<Vec<Part>> {
     let mut file = BufReader::new(File::open(path).map_err(err)?);
     let mut m = Mesh::default();
     match ext(path).as_str() {
         "mb3" => {
-            let parts: Vec<Part> = serde_json::from_reader(file).map_err(err)?;
-            validate_project(&parts)?;
-            return Ok(parts);
+            return open_scene(path).map(|s| s.0);
         }
         "stl" => {
             let s = stl_io::read_stl(&mut file).map_err(err)?;
@@ -224,6 +277,10 @@ fn glb(w: &mut impl Write, m: &Mesh) -> std::io::Result<()> {
     w.write_all(bytemuck::cast_slice(&m.f))
 }
 pub fn save(path: &Path, parts: &[Part]) -> Result<()> {
+    save_scene(path, parts, &vec![])
+}
+pub fn save_scene(path: &Path, parts: &[Part], bookmarks: &Book) -> Result<()> {
+    validate_book(bookmarks)?;
     let kind = ext(path);
     if !["stl", "obj", "off", "ply", "glb", "mb3"].contains(&kind.as_str()) {
         return Err("Use .stl .obj .ply .off .glb or .mb3".into());
@@ -244,7 +301,11 @@ pub fn save(path: &Path, parts: &[Part]) -> Result<()> {
     let mut w = BufWriter::with_capacity(262144, File::create_new(&tmp).map_err(err)?);
     let result = (|| -> std::io::Result<()> {
         if kind == "mb3" {
-            serde_json::to_writer(&mut w, parts)?
+            if bookmarks.is_empty() {
+                serde_json::to_writer(&mut w, parts)?
+            } else {
+                serde_json::to_writer(&mut w, &Snapshot { parts, bookmarks })?
+            }
         } else {
             let mut m = Mesh::default();
             for part in parts {

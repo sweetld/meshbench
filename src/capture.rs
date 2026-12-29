@@ -18,6 +18,11 @@ pub fn run(args: &[PathBuf]) {
             for pos in [eg::pos2(620., 520.), eg::pos2(840., 365.)] {
                 app.viewport_click(rect, pos, false);
             }
+            if args.get(2).and_then(|v| v.to_str()) == Some("bookmarks") {
+                app.workspace.draft = "Vase width".into();
+                app.pin(app.workspace.points.as_slice().try_into().ok());
+                app.pin(None);
+            }
         }
         if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
             app.choose(name);

@@ -1,4 +1,4 @@
-# MeshBench 1.1 user manual
+# MeshBench 1.2 user manual
 
 ## Start and save
 
@@ -15,7 +15,7 @@ checkboxes to hide individual parts or Isolate to hide everything else.
 Ctrl+O imports a mesh. The first import replaces an untouched sample.
 Opening an MB3 project replaces the scene. Save with Ctrl+S before switching.
 An asterisk means the scene has edits. MB3 keeps names, visibility, geometry
-and face groups. Undo history and measurements end with the session.
+and face groups. Undo history and unpinned points end with the session.
 Ctrl+Z undoes an edit and Ctrl+Shift+Z redoes it. Press F1 for shortcuts
 and the current graphics adapter.
 
@@ -28,6 +28,19 @@ Press O for an orthographic scale bar. Esc leaves the tool.
 
 Press T. Drag an axis tip or type a value. World centre positions the centre
 of the bounding box. Apply with Enter before saving. Esc cancels the preview.
+
+## Project bookmarks
+
+Press M and type an optional name. Save view records the current viewing
+angle, projection, centre and zoom. Pick two points and choose Save distance
+to keep both endpoints and the camera together. Each name must be unique.
+Click an entry to recall it. The × beside an entry removes it. Ctrl+Z and
+Ctrl+Shift+Z undo and redo bookmark changes. Reopen Measure after undo.
+
+Distances use fixed world coordinates. Moving or reshaping a part does not
+move the endpoints. Checkpoints include bookmarks. Ctrl+S writes them into
+the MB3 project. Mesh exports omit them. Keep a separate copy for versions
+older than 1.2, which can only open projects without bookmarks.
 
 ## Inspect and repair edges
 

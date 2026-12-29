@@ -86,7 +86,7 @@ impl Recovery {
         }
         self.dirty = false;
     }
-    pub fn tick(&mut self, parts: &Scene, ctx: &Context) -> Result<()> {
+    pub fn tick(&mut self, parts: &Scene, book: &workspace::Book, ctx: &Context) -> Result<()> {
         if self.worker.as_ref().is_some_and(|w| w.is_finished()) {
             if let Err(e) = self.finish() {
                 self.dirty = true;
@@ -109,7 +109,10 @@ impl Recovery {
         self.dirty = false;
         let path = self.path.clone();
         let snapshot = parts.clone();
-        self.worker = Some(std::thread::spawn(move || files::save(&path, &snapshot)));
+        let book = book.clone();
+        self.worker = Some(std::thread::spawn(move || {
+            files::save_scene(&path, &snapshot, &book)
+        }));
         ctx.request_repaint_after(Duration::from_millis(250));
         Ok(())
     }
@@ -122,6 +125,17 @@ fn checkpoint_round_trip() {
     rec.dirty = true;
     rec.tick(
         &vec![Part::new("Autosave", Mesh::primitive("Cube", 20.))],
+        &vec![workspace::Bookmark {
+            name: "Rim".into(),
+            camera: Camera {
+                at: Vec3::ZERO,
+                yaw: 0.,
+                tilt: 0.3,
+                span: 100.,
+                ortho: true,
+            },
+            pair: Some([Vec3::ZERO, Vec3::X]),
+        }],
         &Context::default(),
     )
     .unwrap();
@@ -129,7 +143,11 @@ fn checkpoint_round_trip() {
     assert!(Recovery::open(dir.clone()).unwrap().offer.is_none());
     fs::rename(&rec.path, dir.join("session-99999999-old.mb3")).unwrap();
     let path = Recovery::open(dir.clone()).unwrap().offer.unwrap();
-    assert_eq!(files::load(&path).unwrap()[0].name, "Autosave");
+    let (parts, book) = files::open_scene(&path).unwrap();
+    assert_eq!(parts[0].name, "Autosave");
+    assert_eq!(book[0].name, "Rim");
+    assert!(book[0].camera.ortho);
+    assert_eq!(book[0].pair, Some([Vec3::ZERO, Vec3::X]));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -158,7 +176,7 @@ pub fn self_test() -> Result<()> {
     let mut rec = Recovery::open(scratch.0.clone())?;
     rec.timer -= Duration::from_secs(31);
     rec.dirty = true;
-    rec.tick(&scene, &Context::default())?;
+    rec.tick(&scene, &vec![], &Context::default())?;
     rec.finish()?;
     let loaded = files::load(&rec.path)?;
     if loaded.len() != 1

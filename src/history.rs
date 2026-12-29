@@ -2,7 +2,7 @@
 //! Structural operations retain the previous scene, sharing unchanged meshes.
 use super::*;
 pub enum Entry {
-    Scene(Scene, usize),
+    Scene(Scene, usize, workspace::Book),
     Stroke {
         object: usize,
         points: Vec<(usize, Vec3)>,
@@ -10,7 +10,7 @@ pub enum Entry {
 }
 impl Entry {
     pub fn compact(&mut self, parts: &Scene, index: usize) {
-        let Self::Scene(before, active) = self else {
+        let Self::Scene(before, active, _) = self else {
             return;
         };
         if *active != index || before.len() != parts.len() || index >= parts.len() {
@@ -33,9 +33,10 @@ impl Entry {
             points,
         };
     }
-    pub fn swap(mut self, parts: &mut Scene, idx: &mut usize) -> Self {
+    pub fn swap(mut self, parts: &mut Scene, idx: &mut usize, book: &mut workspace::Book) -> Self {
         match &mut self {
-            Self::Scene(scene, i) => {
+            Self::Scene(scene, i, saved) => {
+                std::mem::swap(book, saved);
                 std::mem::swap(parts, scene);
                 std::mem::swap(idx, i)
             }

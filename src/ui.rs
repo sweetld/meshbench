@@ -154,7 +154,7 @@ impl Editor {
         self.poll(ctx);
         if let Some(r) = &mut self.recovery {
             if !self.stroke {
-                if let Err(e) = r.tick(&self.parts, ctx) {
+                if let Err(e) = r.tick(&self.parts, &self.book, ctx) {
                     self.message = format!("Autosave failed. {e}")
                 }
             }
@@ -291,7 +291,7 @@ impl Editor {
                     ui.menu_button("File", |ui| {
                         if ui.button("New scene").clicked() {
                             self.record();
-                            self.parts.clear();
+                            self.parts.clear();self.book.clear();self.workspace.draft.clear();
                             self.reset();
                             ui.close_menu()
                         }

@@ -203,16 +203,16 @@ fn viewport_stroke_undo() {
 fn sparse_history_and_structural_fallback() {
     let mut parts = vec![Part::new("Test", cube())];
     let mut idx = 0;
-    let mut entry = history::Entry::Scene(parts.clone(), 0);
+    let mut entry = history::Entry::Scene(parts.clone(), 0, vec![]);
     let old = parts[0].mesh.p[0];
     Arc::make_mut(&mut parts[0].mesh).p[0] += Vec3::X;
     entry.compact(&parts, 0);
     assert!(matches!(&entry,history::Entry::Stroke{points,..} if points.len()==1));
-    let redo = entry.swap(&mut parts, &mut idx);
+    let redo = entry.swap(&mut parts, &mut idx, &mut vec![]);
     assert_eq!(parts[0].mesh.p[0], old);
-    redo.swap(&mut parts, &mut idx);
+    redo.swap(&mut parts, &mut idx, &mut vec![]);
     assert_eq!(parts[0].mesh.p[0], old + Vec3::X);
-    let mut topology = history::Entry::Scene(parts.clone(), 0);
+    let mut topology = history::Entry::Scene(parts.clone(), 0, vec![]);
     Arc::make_mut(&mut parts[0].mesh).refine(None);
     topology.compact(&parts, 0);
     assert!(matches!(topology, history::Entry::Scene(..)));
@@ -948,4 +948,51 @@ fn isolated_hole_beside_branching_rim() {
     m.repair();
     assert_eq!(open(&m), 6);
     assert_eq!(m.p.iter().filter(|p| (p.x - 40.).abs() < 0.2).count(), 8);
+}
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn bookmarks_legacy_and_undo() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let ad = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) = pollster::block_on(ad.request_device(&Default::default(), None)).unwrap();
+    let mut app = Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    app.add(Part::new("Block", cube()));
+    let path = std::env::temp_dir().join(format!("mb-book-{}.mb3", std::process::id()));
+    app.file("Save project", path.clone()).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap()[0], b'[');
+    app.cam.ortho = true;
+    app.cam.span = 67.;
+    app.workspace.draft = "Top".into();
+    app.pin(None);
+    assert!(app.edited);
+    app.file("Import", path.clone()).unwrap();
+    assert!(app.book.is_empty());
+    app.undo(false);
+    assert_eq!(app.book[0].name, "Top");
+    app.cam.ortho = false;
+    let pair = [Vec3::ZERO, Vec3::Y * 12.];
+    app.pin(Some(pair));
+    app.undo(false);
+    assert_eq!(app.book.len(), 1);
+    app.undo(true);
+    app.file("Save project", path.clone()).unwrap();
+    app.book.clear();
+    app.file("Import", path.clone()).unwrap();
+    app.recall(1);
+    assert_eq!(app.workspace.points, pair);
+    assert!(!app.cam.ortho);
+    app.cam.span = 13.;
+    app.recall(0);
+    assert!(app.workspace.points.is_empty() && app.cam.ortho);
+    assert_eq!(app.cam.span, 67.);
+    assert!(!app.edited);
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn invalid_camera_rejected() {
+    let path = std::env::temp_dir().join(format!("invalid-book-{}.mb3", std::process::id()));
+    std::fs::write(&path,r#"{"parts":[],"bookmarks":[{"name":"Bad","camera":{"at":[0,0,0],"yaw":0,"tilt":0,"span":0,"ortho":false},"pair":null}]}"#).unwrap();
+    assert!(files::open_scene(&path).is_err());
+    std::fs::remove_file(path).unwrap();
 }

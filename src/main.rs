@@ -103,6 +103,7 @@ struct Dialog {
     confirm: bool,
 }
 struct Editor {
+    book: workspace::Book,
     workspace: workspace::Workspace,
     studio: studio::Studio,
     gpu: Arc<Gpu>,
@@ -147,6 +148,7 @@ struct Editor {
 impl Editor {
     fn new(gpu: Arc<Gpu>) -> Self {
         Self {
+            book: vec![],
             workspace: Default::default(),
             studio: studio::Studio::new(),
             gpu,
@@ -226,8 +228,11 @@ impl Editor {
     }
     fn record(&mut self) {
         self.studio.sample = false;
-        self.history
-            .push(history::Entry::Scene(self.parts.clone(), self.index));
+        self.history.push(history::Entry::Scene(
+            self.parts.clone(),
+            self.index,
+            self.book.clone(),
+        ));
         if self.history.len() > 20 {
             self.history.remove(0);
         }
@@ -279,7 +284,7 @@ impl Editor {
             (&mut self.history, &mut self.future)
         };
         if let Some(delta) = a.pop() {
-            b.push(delta.swap(&mut self.parts, &mut self.index));
+            b.push(delta.swap(&mut self.parts, &mut self.index, &mut self.book));
             self.reset();
             if self.tool != "Sculpt" || self.parts.is_empty() {
                 self.tool = "";
@@ -331,7 +336,7 @@ impl Editor {
     }
     fn file(&mut self, action: &str, path: PathBuf) -> Result<()> {
         if action == "Import" {
-            let parts = std::panic::catch_unwind(|| files::load(&path))
+            let (parts, book) = std::panic::catch_unwind(|| files::open_scene(&path))
                 .map_err(|_| "The file parser rejected this mesh")??;
             let project = files::ext(&path) == "mb3";
             let replace = self.studio.sample && !self.edited;
@@ -341,6 +346,8 @@ impl Editor {
             }
             if project {
                 self.parts = parts;
+                self.book = book;
+                self.workspace.draft.clear();
                 self.saved()
             } else {
                 self.parts.extend(parts)
@@ -353,7 +360,7 @@ impl Editor {
             if files::ext(&path) != "mb3" {
                 return Err("Use .mb3 for projects".into());
             }
-            files::save(&path, &self.parts)?;
+            files::save_scene(&path, &self.parts, &self.book)?;
             self.saved()
         } else if action == "Export visible" {
             files::save(

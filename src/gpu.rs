@@ -4,7 +4,7 @@ use glam::*;
 use std::{collections::HashSet, sync::Arc};
 use wgpu::{util::DeviceExt, *};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Camera {
     pub at: Vec3,
     pub yaw: f32,
