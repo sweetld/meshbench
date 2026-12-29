@@ -731,6 +731,13 @@ impl eframe::App for Editor {
 fn main() -> eframe::Result<()> {
     recovery::install_log();
     let paths: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if paths.len() == 1 && paths[0].as_os_str() == "--self-test" {
+        if let Err(e) = recovery::self_test() {
+            eprintln!("FAILED {e}");
+            std::process::exit(1)
+        }
+        return Ok(());
+    }
     if paths.first().is_some_and(|v| v.as_os_str() == "--render") {
         if paths.len() < 2 {
             eprintln!("Usage: meshbench-rs --render image.png [tool]");

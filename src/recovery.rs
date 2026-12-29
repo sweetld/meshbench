@@ -132,3 +132,73 @@ fn checkpoint_round_trip() {
     assert_eq!(files::load(&path).unwrap()[0].name, "Autosave");
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Run the same checkpoint writer as the editor, in an isolated session.
+pub fn self_test() -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("meshbench-check-{}-{nonce}", std::process::id()));
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(|e| e.to_string())?;
+    let scratch = Scratch(dir);
+    println!("MeshBench {}  Linux self-test", env!("CARGO_PKG_VERSION"));
+    let scene = vec![Part::new("Checkpoint", Mesh::primitive("Twist vase", 88.))];
+    let start = Instant::now();
+    let mut rec = Recovery::open(scratch.0.clone())?;
+    rec.timer -= Duration::from_secs(31);
+    rec.dirty = true;
+    rec.tick(&scene, &Context::default())?;
+    rec.finish()?;
+    let loaded = files::load(&rec.path)?;
+    if loaded.len() != 1
+        || loaded[0].name != scene[0].name
+        || loaded[0].mesh.f != scene[0].mesh.f
+        || loaded[0].mesh.p != scene[0].mesh.p
+    {
+        return Err("Checkpoint mismatch".into());
+    }
+    println!(
+        "PASS  Checkpoint write and reload, {} triangles in {} ms",
+        loaded[0].mesh.f.len(),
+        start.elapsed().as_millis()
+    );
+    let stl = scratch.0.join("roundtrip.stl");
+    files::save(&stl, &scene)?;
+    let imported = files::load(&stl)?;
+    if imported.len() != 1 || imported[0].mesh.f.len() != scene[0].mesh.f.len() {
+        return Err("STL triangle count changed".into());
+    }
+    println!("PASS  STL export and import");
+    let image = scratch.0.join("measure.png");
+    let start = Instant::now();
+    capture::run(&[image.clone(), "Measure".into()]);
+    let mut reader = png::Decoder::new(fs::File::open(image).map_err(|e| e.to_string())?)
+        .read_info()
+        .map_err(|e| e.to_string())?;
+    let mut data = vec![0; reader.output_buffer_size()];
+    let frame = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
+    if data[..frame.buffer_size()]
+        .chunks_exact(4)
+        .all(|p| p == &data[..4])
+    {
+        return Err("Blank frame".into());
+    }
+    println!(
+        "PASS  Measure view {} x {} in {} ms (includes graphics startup)",
+        frame.width,
+        frame.height,
+        start.elapsed().as_millis()
+    );
+    Ok(())
+}

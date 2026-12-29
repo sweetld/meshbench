@@ -1,6 +1,26 @@
-# MeshBench Rust 1.0.0-rc.1
+# MeshBench Rust 1.0.0-rc.2
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## 1.0.0-rc.2 — offline diagnostics
+
+From the folder containing the executable AppImage, run
+
+    ./MeshBench-1.0.0-rc.2-x86_64.AppImage --self-test
+
+If FUSE is unavailable, put `--appimage-extract-and-run` before `--self-test`. The Debian command is `meshbench-rs --self-test`.
+
+The check writes a temporary vase checkpoint, compares every vertex and triangle after reload, checks STL triangle counts and renders a Measure view. It prints the adapter, timings and three PASS lines. A failure exits with a nonzero status. Startup time includes device initialisation and PNG processing, so it does not predict interactive frame rates. Software adapters such as llvmpipe can pass. Confirm the intended adapter with F1 in the editor.
+
+### Check your desktop
+
+1. Start a new scene and import a copy of a model. Rename it with F2. Save a new MB3 file and check that the asterisk clears.
+2. Rename it again. Wait at least 40 seconds. To test recovery without a forced shutdown, copy the current session MB3 from the state folder described below to another folder. Open the copy in a second instance and check the latest name. Leave the original checkpoint in place.
+3. Reopen the saved project. Check the earlier name and geometry, then export a separate STL and reopen it.
+
+### Maintainer verification
+
+After building both packages, run `bash scripts/check-packages.sh`. It compares renders and generates checksums for the version in Cargo.toml. Set `MESHBENCH_SIGNING_KEY` to your GPG signing fingerprint to produce a detached signature. The private key stays in your local keyring. From dist, verify a signed manifest with `gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt` using the expected key, then run `sha256sum -c SHA256SUMS.txt`. Unsigned builds only have checksums.
 
 ## 1.0.0-rc.1 — project safety
 
@@ -92,13 +112,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_1.0.0-rc.1_amd64.deb
+    sudo apt install ./meshbench-rs_1.0.0-rc.2_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-1.0.0-rc.1-x86_64.AppImage
-    ./MeshBench-1.0.0-rc.1-x86_64.AppImage
+    chmod +x MeshBench-1.0.0-rc.2-x86_64.AppImage
+    ./MeshBench-1.0.0-rc.2-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 
