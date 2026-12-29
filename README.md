@@ -1,12 +1,16 @@
-# MeshBench Rust 1.0.0-rc.2
+# MeshBench Rust 1.0.0-rc.3
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
+
+## 1.0.0-rc.3 — Linux compatibility
+
+Rebuilt for systems without CXXABI_1.3.15. Packaging now checks the required C++ ABI, GLIBCXX and glibc versions before creating either package.
 
 ## 1.0.0-rc.2 — offline diagnostics
 
 From the folder containing the executable AppImage, run
 
-    ./MeshBench-1.0.0-rc.2-x86_64.AppImage --self-test
+    ./MeshBench-1.0.0-rc.3-x86_64.AppImage --self-test
 
 If FUSE is unavailable, put `--appimage-extract-and-run` before `--self-test`. The Debian command is `meshbench-rs --self-test`.
 
@@ -112,13 +116,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_1.0.0-rc.2_amd64.deb
+    sudo apt install ./meshbench-rs_1.0.0-rc.3_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-1.0.0-rc.2-x86_64.AppImage
-    ./MeshBench-1.0.0-rc.2-x86_64.AppImage
+    chmod +x MeshBench-1.0.0-rc.3-x86_64.AppImage
+    ./MeshBench-1.0.0-rc.3-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 
