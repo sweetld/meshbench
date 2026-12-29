@@ -142,6 +142,9 @@ impl Editor {
             let name = st.name.clone();
             let m = &st.parts[st.index].mesh;
             ui.heading(format!("{} preview", name));
+            if name == "Repair" {
+                self.stats.panel(ui, m);
+            }
             let supports = matches!(name.as_str(), "Supports" | "Branching supports");
             if supports {
                 ui.label(format!("{} new support triangles", m.f.len()));
@@ -515,6 +518,7 @@ impl Editor {
             }
             _ => {
                 ui.heading("Repair and remesh");
+                self.stats.panel(ui, &self.parts[self.index].mesh);
                 ui.checkbox(&mut self.s.hole_limit, "Limit hole filling");
                 if self.s.hole_limit {
                     ui.add(

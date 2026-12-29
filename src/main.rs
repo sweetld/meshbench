@@ -3,6 +3,7 @@ mod compute;
 mod files;
 mod gpu;
 mod history;
+mod inspector;
 mod mesh;
 mod preferences;
 mod printing;
@@ -116,7 +117,7 @@ struct Editor {
     colour: [f32; 3],
     buffers: Option<Arc<Vec<(wgpu::Buffer, u32, u32)>>>,
     tree: Option<Bvh>,
-    stats: Option<(usize, usize, f64)>,
+    stats: inspector::Inspector,
     thickness: Vec<f32>,
     grid: bool,
     wire: bool,
@@ -195,7 +196,7 @@ impl Editor {
             colour: [0.94, 0.87, 0.74],
             buffers: None,
             tree: None,
-            stats: None,
+            stats: Default::default(),
             thickness: vec![],
             grid: true,
             wire: false,
@@ -266,7 +267,7 @@ impl Editor {
     fn invalidate(&mut self) {
         self.print_view.clear();
         self.buffers = None;
-        self.stats = None;
+
         self.tree = None;
         self.thickness.clear();
         self.hover_hit = None

@@ -473,13 +473,22 @@ impl Mesh {
         self.orient_neighbours();
         let mut next = HashMap::new();
         let mut incoming = HashSet::new();
+        // Only traverse vertices with one incoming and one outgoing rim edge.
+        let mut blocked = HashSet::new();
         for (count, [a, b]) in self.edges().into_values() {
-            if count == 1 && (next.insert(a, b).is_some() || !incoming.insert(b)) {
-                // Avoid capping a branching or inconsistently wound boundary.
-                next.clear();
-                break;
+            if count > 2 {
+                blocked.extend([a, b]);
+            }
+            if count == 1 {
+                if next.insert(a, b).is_some() {
+                    blocked.insert(a);
+                }
+                if !incoming.insert(b) {
+                    blocked.insert(b);
+                }
             }
         }
+        next.retain(|a, b| !blocked.contains(a) && !blocked.contains(b));
         while let Some(&start) = next.keys().next() {
             let mut path = vec![start];
             while let Some(x) = next.remove(path.last().unwrap()) {

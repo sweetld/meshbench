@@ -931,3 +931,21 @@ fn stale_temp_does_not_block_save() {
     std::fs::remove_file(stale).unwrap();
     std::fs::remove_file(path).unwrap();
 }
+#[test]
+fn isolated_hole_beside_branching_rim() {
+    let mut m = cube();
+    m.f.pop();
+    let mut beam = cube();
+    for p in &mut beam.p {
+        p.x = 40. + p.x * 0.01;
+    }
+    m.append(&beam);
+    let j = m.p.len() as u32;
+    m.p.extend([Vec3::ZERO, Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Y].map(|v| v + Vec3::splat(75.)));
+    m.f.extend([[j, j + 1, j + 2], [j, j + 3, j + 4]]);
+    let open = |m: &Mesh| m.edges().values().filter(|e| e.0 == 1).count();
+    assert_eq!(open(&m), 9);
+    m.repair();
+    assert_eq!(open(&m), 6);
+    assert_eq!(m.p.iter().filter(|p| (p.x - 40.).abs() < 0.2).count(), 8);
+}

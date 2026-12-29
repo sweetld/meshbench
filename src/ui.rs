@@ -591,6 +591,7 @@ impl Editor {
                     gloss: self.studio.gloss,
                 },
             ));
+            self.draw_issues(r, &p);
             self.overlay(ctx, r, &p);
         });
         self.modals(ctx);
@@ -1164,20 +1165,8 @@ impl Editor {
             "Edit" => self.operation_panel(ui),
             "Analysis" => {
                 let m = &self.parts[self.index].mesh;
-                let &(open, non, volume) = &*self.stats.get_or_insert_with(|| {
-                    let e = m.edges();
-                    (
-                        e.values().filter(|v| v.0 == 1).count(),
-                        e.values().filter(|v| v.0 > 2).count(),
-                        m.volume(),
-                    )
-                });
                 section(ui, "Inspector");
-                ui.label(format!("Boundary edges    {open}"));
-                ui.label(format!("Non-manifold edges    {non}"));
-                if open + non == 0 {
-                    ui.label(format!("Signed volume    {:.2} cm³", volume / 1000.));
-                }
+                self.stats.panel(ui, m);
                 ops!("Repair");
                 section(ui, "Overhangs");
                 if ui

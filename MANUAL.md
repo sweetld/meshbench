@@ -1,4 +1,4 @@
-# MeshBench 1.0 user manual
+# MeshBench 1.1 user manual
 
 ## Start and save
 
@@ -28,6 +28,21 @@ Press O for an orthographic scale bar. Esc leaves the tool.
 
 Press T. Drag an axis tip or type a value. World centre positions the centre
 of the bounding box. Apply with Enter before saving. Esc cancels the preview.
+
+## Inspect and repair edges
+
+Choose Analysis or Edit > Repair. Toggle each coloured row to hide or show
+its lines. Blue means only one triangle uses an edge. Red means more than
+two share it. Purple means two faces traverse it in the same direction.
+Lines show through the model. Counts include every affected edge even when
+the display is limited to 4,000 lines per category.
+
+For a practice run, duplicate a cube and delete a small patch with Select.
+Look for a blue outline. Choose Edit > Repair > Preview repair. Compare the
+edge counts and inspect the preview before applying. Limit hole filling to
+preserve larger openings, or use zero to leave all openings intact. A branch
+can remain open while separate simple holes are filled. A clean edge report
+does not rule out self-intersections or internal surfaces.
 
 ## Build a printable part
 
