@@ -29,3 +29,12 @@ Two-point measurements, vertex snapping, orthographic scale bar, absolute positi
 
 ## 1.0 — release
 Stress testing and benchmarks, user manual, signed packages and an optional user-initiated update check. Preserve offline operation and avoid telemetry.
+
+## After 1.0
+
+* 1.1 — Show problematic edges and explain failed repairs. Test thin beams,
+  open roofs and disconnected shells before expanding repair options.
+* 1.2 — Explore persistent measurements and named views with project
+  compatibility tests. Preserve the ability to load 1.0 MB3 scenes.
+* Release engineering — Verify maintainer signatures on a signing host,
+  test NVIDIA and Mesa drivers and retain the 22.04 ABI checks.

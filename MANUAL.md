@@ -1,0 +1,77 @@
+# MeshBench 1.0 user manual
+
+## Start and save
+
+Keep the executable AppImage in a permanent folder. Run it with --install-desktop
+to add a launcher for your account. Repeat after moving or replacing the file.
+Use --remove-desktop to remove the launcher. Neither command requires sudo.
+The Debian package installs its own launcher. Choose one installation method.
+
+Start with the vase. Right-drag to orbit, middle-drag to pan and scroll to zoom.
+F fits the scene. Click an object with no active tool to select it. Double-click
+to focus. B opens the Object Browser. F2 renames the active object. Use the
+checkboxes to hide individual parts or Isolate to hide everything else.
+
+Ctrl+O imports a mesh. The first import replaces an untouched sample.
+Opening an MB3 project replaces the scene. Save with Ctrl+S before switching.
+An asterisk means the scene has edits. MB3 keeps names, visibility, geometry
+and face groups. Undo history and measurements end with the session.
+Ctrl+Z undoes an edit and Ctrl+Shift+Z redoes it. Press F1 for shortcuts
+and the current graphics adapter.
+
+## Measure and position
+
+Add a cube in Meshmix. Press M and enable snapping. Click near two adjacent
+corners on one face. The distance should match the edge length. The three
+offsets show the second point minus the first. Use Back to replace an endpoint.
+Press O for an orthographic scale bar. Esc leaves the tool.
+
+Press T. Drag an axis tip or type a value. World centre positions the centre
+of the bounding box. Apply with Enter before saving. Esc cancels the preview.
+
+## Build a printable part
+
+1. Duplicate your model and hide the original. Use W to inspect its triangles.
+2. In Edit, preview a plane cut through the copy. Choose which side to keep.
+   Inspect the cap from below before applying. Undo if the cap has gaps.
+3. To bore a hole, add a cylinder and move it through the part. Select the
+   part again, choose Boolean subtraction and use the cylinder as the cutter.
+   Keep the second object hidden if you want to reuse it.
+4. If a closed mesh is required, inspect Analysis and preview Repair. Check
+   that intentional openings remain. Make solid can erase thin latticework.
+5. For Hollow, compare wall thickness with the size of the smallest features.
+   Inspect a cut through another copy. Increase resolution if walls disappear.
+6. Reduce at 50% targets half the triangles. Compare the count and silhouette
+   with the original. Avoid reducing a detailed surface before sculpting.
+
+## Select and sculpt
+
+S enters Select. Left-drag paints faces. Shift reverses the stroke.
+Extract copy makes a separate surface. Delete with no faces selected can
+remove the whole object. Use Ctrl+Z immediately if that happens.
+
+For Sculpt, try Draw on the vase. If a stroke appears to do nothing, press W.
+A brush over one large triangle may contain no vertices. Increase the radius,
+enable adaptive subdivision or refine the mesh first. Start with an edge
+length around one third of the radius. Use front-facing filtering on thin
+walls. The experimental GPU brush is optional.
+
+## Export and check
+
+Ctrl+E exports the active mesh. File > Export visible combines visible parts
+without merging intersections. Use STL, OBJ, PLY, OFF or GLB as the extension.
+Coordinates are interpreted in millimetres, even for GLB. Verify scale,
+walls, openings and supports in a slicer. Thickness analysis samples the mesh
+and can miss thin regions. MeshBench does not generate G-code.
+
+## Recover and diagnose
+
+Edited scenes are checkpointed roughly every 30 seconds. After interruption,
+choose Recover and save to a new MB3 file. Later preserves the checkpoint.
+Unapplied previews and recent edits may be missing. The default recovery
+folder is ~/.local/state/meshbench unless XDG_STATE_HOME is set.
+
+Run the AppImage with --self-test to check checkpoint reload, STL round trip
+and a Measure render. Three PASS lines indicate success. llvmpipe means
+software rendering. F1 shows the device used by the interactive editor.
+Use --appimage-extract-and-run before other options if FUSE is unavailable.

@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+root=$(dirname "$(readlink -f "$0")")
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+entry="$data/applications/meshbench-appimage.desktop"
+icon="$data/icons/hicolor/scalable/apps/meshbench-appimage.svg"
+case "${1:-}" in
+--manual) cat "$root/usr/share/doc/meshbench-rs/MANUAL.md" ;;
+--install-desktop)
+    path=${APPIMAGE:?Run from the AppImage}
+    if [[ "$path" == *[$'\n\r\t"\\$`%']* ]]; then
+        echo "Move the AppImage to a simpler path first." >&2
+        exit 1
+    fi
+    install -Dm644 "$root/meshbench-rs.svg" "$icon"
+    mkdir -p "$(dirname "$entry")"
+    {
+        printf '[Desktop Entry]\nType=Application\nName=MeshBench\n'
+        printf 'Exec="%s" %%F\n' "$path"
+        printf 'Icon=meshbench-appimage\nTerminal=false\nCategories=Graphics;3DGraphics;\n'
+    } >"$entry"
+    echo "Installed MeshBench in your application menu. Keep the AppImage at $path."
+    ;;
+--remove-desktop)
+    rm -f -- "$entry" "$icon"
+    echo "Removed the MeshBench AppImage launcher and icon."
+    ;;
+*) exec "$root/usr/bin/meshbench-rs" "$@" ;;
+esac
