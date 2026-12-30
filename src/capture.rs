@@ -59,6 +59,13 @@ pub fn run(args: &[PathBuf]) {
                 match args.get(2).and_then(|s| s.to_str()) {
                     Some("repair") => app.edit_tab(5),
                     Some("cut") => app.edit_tab(1),
+                    Some("angled") => {
+                        app.s.axis = 2;
+                        app.edit_tab(1);
+                        app.s.tilt = 28.;
+                        app.s.spin = 35.;
+                        app.s.both = true;
+                    }
                     Some("rotate") => app.studio.mode = 1,
                     Some("reduce") => app.edit_tab(3),
                     Some("hollow") => app.edit_tab(4),

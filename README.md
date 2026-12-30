@@ -1,8 +1,10 @@
-# MeshBench Rust 1.5.0
+# MeshBench Rust 1.6.0
 
 A native Linux triangle editor with an egui desktop interface, a wgpu depth-buffered viewport and Manifold solid operations. This independent project does not read Autodesk .mix files. It can coexist with the earlier Python MeshBench. No Python, cloud service, or Rust toolchain is needed to run the release.
 
-# MeshBench 1.5.0 for Linux x86-64
+# MeshBench 1.6.0 for Linux x86-64
+
+MeshBench 1.6 adds angled plane cuts. Tilt and spin the plane, slide it from the object centre and inspect both capped halves before applying.
 
 MeshBench 1.5 adds Separate faces in Select, Join visible and Split shells in the Object Browser, plus axis and wall segment controls for outward extrusion.
 
@@ -16,8 +18,8 @@ Press M to save and recall named views and fixed measurements. Bookmarks are inc
 
 Place the file in ~/Applications. From that directory run
 
-    chmod +x MeshBench-1.5.0-x86_64.AppImage
-    ./MeshBench-1.5.0-x86_64.AppImage --install-desktop
+    chmod +x MeshBench-1.6.0-x86_64.AppImage
+    ./MeshBench-1.6.0-x86_64.AppImage --install-desktop
 
 Use the actual downloaded filename if a suffix was added. Start MeshBench
 from the application menu. Use --manual for the guide, --self-test for
@@ -40,7 +42,7 @@ Rebuilt for systems without CXXABI_1.3.15. Packaging now checks the required C++
 
 From the folder containing the executable AppImage, run
 
-    ./MeshBench-1.5.0-x86_64.AppImage --self-test
+    ./MeshBench-1.6.0-x86_64.AppImage --self-test
 
 If FUSE is unavailable, put `--appimage-extract-and-run` before `--self-test`. The Debian command is `meshbench-rs --self-test`.
 
@@ -146,13 +148,13 @@ Try these on a new Meshmix cube. Use Apply result to commit a preview or Cancel 
 
 Pick one package. In your download directory, install the Debian package with
 
-    sudo apt install ./meshbench-rs_1.5.0_amd64.deb
+    sudo apt install ./meshbench-rs_1.6.0_amd64.deb
     meshbench-rs
 
 Alternatively, use the standalone AppImage
 
-    chmod +x MeshBench-1.5.0-x86_64.AppImage
-    ./MeshBench-1.5.0-x86_64.AppImage
+    chmod +x MeshBench-1.6.0-x86_64.AppImage
+    ./MeshBench-1.6.0-x86_64.AppImage
 
 If FUSE is unavailable, add --appimage-extract-and-run before any file argument. Both builds use your desktop graphics drivers. A working Vulkan driver is recommended. Use a terminal for startup diagnostics. Remove the Debian version with sudo apt remove meshbench-rs.
 
@@ -162,7 +164,7 @@ If FUSE is unavailable, add --appimage-extract-and-run before any file argument.
 * Right drag orbits, middle drag pans, wheel zooms. F fits all visible meshes. O toggles orthographic projection, G the bed, W wireframe, B the browser. Toggle visibility with the checkbox beside each object. Select a row to edit that object.
 * Ctrl+S saves an MB3 project containing mesh geometry, face groups, object names and visibility. This JSON format is specific to this release. Loading a project replaces the scene. Ctrl+E exports the active mesh. File → Export visible combines visible objects without applying a union. Change the filename extension to select STL, OBJ, PLY, OFF or GLB. Geometry only. Units are treated as raw millimetres, including GLB coordinates, with no metre conversion or axis conversion. GLB supports embedded triangle data. OFF and PLY polygon imports use fan triangulation. Save frequently. Undo history is session-only.
 * Select and Sculpt use the left mouse. Shift reverses the stroke. The spherical brush can affect both sides of a thin surface. Select → Extract copy duplicates the selected faces. Delete removes selected faces or the active object if nothing is selected. Esc exits the tool. Ctrl+Z and Ctrl+Shift+Z undo and redo up to 20 scene edits.
-* Add shapes using Meshmix. Edit previews movement, rotation and uniform or per-axis scaling. Drag the coloured arrow tips or click numeric values to type. Apply transform commits. Reset discards the preview. Apply changes before switching tool, selecting another part, exporting or saving. Running another geometry operation commits the transform. Plane cut can retain either side of a world-axis plane. For Subtract, the active object is the target. Booleans consume both inputs unless Keep second object hidden is enabled. They need closed, consistently oriented surfaces.
+* Add shapes using Meshmix. Edit previews movement, rotation and uniform or per-axis scaling. Drag the coloured arrow tips or click numeric values to type. Apply transform commits. Reset discards the preview. Apply changes before switching tool, selecting another part, exporting or saving. Running another geometry operation commits the transform. Plane cut can keep one or both sides of an angled plane. For Subtract, the active object is the target. Booleans consume both inputs unless Keep second object hidden is enabled. They need closed, consistently oriented surfaces.
 * Subdivide adds vertices. Reduce uses a target percentage to retain. Repair welds exact duplicates, drops duplicate faces, closes simple boundary loops with triangle fans and corrects a globally reversed winding. Inspect after repair. Non-planar or complex holes and self-intersections can give poor results. Make solid and Hollow approximate the interior by sampling a signed distance field. Raise resolution for small details. Drain hole bores upwards from the centre of the bottom bounding face.
 * Analysis reports edge counts and signed volume. Thickness samples one inward ray per triangle and may miss thin spots. Inspect exported geometry in a slicer before printing.
 

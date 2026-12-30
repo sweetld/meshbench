@@ -97,6 +97,12 @@ impl Editor {
         if self.tool != "Edit" || !self.studio.clip {
             return [0., 0., 0., 1.];
         }
+        if self.studio.tab == 1 && self.studio.stage.is_none() {
+            if self.index < self.parts.len() {
+                let (n, d) = self.s.equation(self.plane_center());
+                return n.extend(-d).to_array();
+            }
+        }
         let sign = if self.s.reverse { -1. } else { 1. };
         (AXES[self.s.axis] * sign)
             .extend(-self.s.plane * sign)
@@ -142,6 +148,29 @@ impl Editor {
             ui.label("Choose Meshmix or Import to begin.");
             return;
         }
+        if let Some(st) = &mut self.studio.stage {
+            if st.name == "Plane cut" && st.parts.len() > self.parts.len() {
+                let last = st.parts.len() - 1;
+                ui.label("Inspect a capped half. Apply keeps both.");
+                ui.horizontal(|ui| {
+                    for (index, label) in [(st.index, "Half A"), (last, "Half B")] {
+                        if ui
+                            .selectable_label(st.parts[index].visible, label)
+                            .clicked()
+                        {
+                            st.parts[st.index].visible = index == st.index;
+                            st.parts[last].visible = index == last;
+                            self.buffers = None;
+                        }
+                    }
+                });
+                ui.label(format!(
+                    "A {} · B {} triangles",
+                    st.parts[st.index].mesh.f.len(),
+                    st.parts[last].mesh.f.len()
+                ));
+            }
+        }
         if let Some(st) = &self.studio.stage {
             let name = st.name.clone();
             let m = &st.parts[st.index].mesh;
@@ -153,7 +182,7 @@ impl Editor {
             if supports {
                 ui.label(format!("{} new support triangles", m.f.len()));
                 ui.label("Apply adds a separate support object. Inspect contacts in a slicer.");
-            } else {
+            } else if name != "Plane cut" || st.parts.len() == self.parts.len() {
                 ui.label(format!(
                     "{} → {} triangles",
                     self.parts[self.index].mesh.f.len(),
@@ -379,7 +408,7 @@ impl Editor {
             }
             1 => {
                 ui.heading("Plane cut");
-                self.plane_widget(ui);
+                self.cut_panel(ui);
                 ui.checkbox(&mut self.studio.clip, "Live cutaway");
                 ui.label("Slide to position the cut. Preview adds the flat cap on a closed mesh.");
                 if action(
@@ -390,7 +419,7 @@ impl Editor {
                     self.start("Plane cut")
                 }
                 if ui
-                    .button("Mirror instead")
+                    .button("Mirror on base axis")
                     .on_hover_text("Reflect about the object centre on this axis")
                     .clicked()
                 {
@@ -676,6 +705,7 @@ impl Editor {
             .collect()
     }
     pub fn show_handles(&self, r: Rect, p: &Painter) {
+        self.draw_cut(r, p);
         if self.studio.tab != 0 || self.studio.stage.is_some() {
             return;
         }
@@ -712,6 +742,9 @@ impl Editor {
         }
     }
     pub fn handle_hit(&self, r: Rect, pos: Pos2) -> Option<usize> {
+        if self.studio.tab == 1 {
+            return self.cut_hit(r, pos);
+        }
         if self.studio.tab != 0 || self.studio.stage.is_some() {
             return None;
         }
@@ -734,6 +767,10 @@ impl Editor {
         handles.iter().position(|(_, b)| b.distance(pos) < 13.)
     }
     pub fn drag_handle(&mut self, r: Rect, pos: Pos2, delta: Vec2, i: usize) {
+        if self.studio.tab == 1 {
+            self.move_cut(r, delta, i);
+            return;
+        }
         let (a, b) = self.handles(r)[i.min(2)];
         let along = delta.dot((b - a).normalized());
         match self.studio.mode {

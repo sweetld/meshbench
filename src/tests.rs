@@ -434,6 +434,37 @@ fn staged_edits() {
     a.undo(false);
     assert_eq!(a.parts[0].groups.len(), 1);
     assert_eq!(volume(&a), 8000.);
+    a.edit_tab(1);
+    a.s.both = true;
+    let [origin, slide, tilt, spin] = a.control_points(rect);
+    assert_eq!(a.handle_hit(rect, tilt), Some(1));
+    a.drag_handle(rect, tilt, vec2(0., -54.), 1);
+    a.drag_handle(rect, spin, vec2(60., 0.), 2);
+    assert_eq!((a.s.tilt, a.s.spin), (27., 45.));
+    a.drag_handle(rect, slide, (slide - origin).normalized() * 2., 0);
+    a.s.plane = 12.;
+    let (n, d) = a.s.equation(a.parts[0].mesh.center());
+    assert_eq!(a.clip_plane(), n.extend(-d).to_array());
+    stage(&mut a, "Plane cut");
+    let preview = a.shown().0;
+    assert_eq!(preview.len(), 2);
+    assert!(!preview[1].visible);
+    for (j, part) in preview.iter().enumerate() {
+        assert!(part.mesh.edges().values().all(|e| e.0 == 2));
+        assert!(part
+            .mesh
+            .p
+            .iter()
+            .all(|v| (v.dot(n) - d) * if j == 0 { 1. } else { -1. } > -0.001));
+    }
+    let total: f64 = preview.iter().map(|p| p.mesh.volume()).sum();
+    assert!((total - 8000.).abs() < 0.02);
+    a.apply();
+    assert!(a.parts.iter().all(|p| p.visible));
+    a.undo(false);
+    assert_eq!(a.parts.len(), 1);
+    assert_eq!(a.parts[0].groups.len(), 1);
+    assert_eq!(volume(&a), 8000.);
     a.edit_tab(4);
     a.s.res = 32.;
     a.s.wall = 2.;
@@ -1153,5 +1184,34 @@ fn segmented_extrusion() {
             assert!(result.edges().values().all(|(n, _)| *n == 2));
             assert!(m.extrude_steps(&patch, 5., axis % 3 + 1, 4).is_err());
         }
+    }
+}
+
+#[test]
+#[ignore = "Requires a wgpu adapter"]
+fn oblique_offset_reverse_and_missed_cut() {
+    let instance = wgpu::Instance::new(&Default::default());
+    let ad = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, _q) = pollster::block_on(ad.request_device(&Default::default(), None)).unwrap();
+    let mut a = Editor::new(Gpu::new(&device, wgpu::TextureFormat::Rgba8Unorm));
+    let mut m = cube();
+    m.transform(Mat4::from_translation(Vec3::new(120., -25., 30.)));
+    for axis in 0..3 {
+        a.s.axis = axis;
+        a.s.tilt = -42.;
+        a.s.spin = 65.;
+        a.s.plane = m.center()[axis] + 3.;
+        a.s.both = true;
+        a.s.reverse = false;
+        let (x, y) = a.s.cut(&m).unwrap();
+        a.s.reverse = true;
+        a.s.both = false;
+        let (rev, other) = a.s.cut(&m).unwrap();
+        assert!(other.is_none());
+        assert!(x.volume() < 4000.);
+        assert!((rev.volume() - y.unwrap().volume()).abs() < 0.05);
+        a.s.both = true;
+        a.s.plane += 100.;
+        assert!(a.s.cut(&m).is_err());
     }
 }

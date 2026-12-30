@@ -1,4 +1,4 @@
-# MeshBench 1.5 user manual
+# MeshBench 1.6 user manual
 
 ## Start and save
 
@@ -71,6 +71,21 @@ does not rule out self-intersections or internal surfaces.
    Inspect a cut through another copy. Increase resolution if walls disappear.
 6. Reduce at 50% targets half the triangles. Compare the count and silhouette
    with the original. Avoid reducing a detailed surface before sculpting.
+
+## Angled plane cuts
+
+Choose Edit > Plane cut on a closed, consistently oriented solid. Pick X, Y
+or Z to reset the plane through the bounding box centre. Tilt leans the
+normal away from the base axis. Spin changes the direction of that lean.
+Start with a nonzero tilt to see the effect of spin. Use the sliders or drag
+the orange handle vertically and the purple one horizontally. Drag blue
+along its line to slide. Offset is measured in mm along the plane normal.
+
+Live cutaway shows the selected side without a cap. Reverse side swaps it.
+Preview cut computes the cap. Enable Keep both halves before previewing
+to switch between Half A and Half B. Apply creates two objects in place.
+Press B and hide one to see the cut. Face groups are cleared on cut pieces.
+Undo restores the original object and groups. Inspect complex meshes first.
 
 ## Separate, join and split
 

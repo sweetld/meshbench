@@ -1,4 +1,6 @@
-# MeshBench 1.5.0 for Linux x86-64
+# MeshBench 1.6.0 for Linux x86-64
+
+MeshBench 1.6 adds angled plane cuts. Tilt and spin the plane, slide it from the object centre and inspect both capped halves before applying.
 
 MeshBench 1.5 adds Separate faces in Select, Join visible and Split shells in the Object Browser, plus axis and wall segment controls for outward extrusion.
 
@@ -12,8 +14,8 @@ Press M to save and recall named views and fixed measurements. Bookmarks are inc
 
 Place the file in ~/Applications. From that directory run
 
-    chmod +x MeshBench-1.5.0-x86_64.AppImage
-    ./MeshBench-1.5.0-x86_64.AppImage --install-desktop
+    chmod +x MeshBench-1.6.0-x86_64.AppImage
+    ./MeshBench-1.6.0-x86_64.AppImage --install-desktop
 
 Use the actual downloaded filename if a suffix was added. Start MeshBench
 from the application menu. Use --manual for the guide, --self-test for

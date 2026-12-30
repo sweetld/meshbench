@@ -1,6 +1,7 @@
 mod area;
 mod capture;
 mod compute;
+mod cut;
 mod drag;
 mod files;
 mod gpu;
@@ -61,6 +62,9 @@ struct Settings {
     reverse: bool,
     axis: usize,
     plane: f32,
+    tilt: f32,
+    spin: f32,
+    both: bool,
     wall: f32,
     res: f32,
     keep_other: bool,
@@ -96,6 +100,9 @@ impl Settings {
         self.rot = Vec3::ZERO;
         self.stretch = Vec3::ONE;
         self.reverse = false;
+        self.tilt = 0.;
+        self.spin = 0.;
+        self.both = false;
         self.scale = 1.
     }
 }
@@ -121,6 +128,7 @@ struct Editor {
     colour: [f32; 3],
     buffers: Option<Arc<Vec<(wgpu::Buffer, u32, u32)>>>,
     area: area::AreaSelect,
+    cut_bounds: std::cell::OnceCell<(Vec3, Vec3)>,
     tree: Option<Bvh>,
     stats: inspector::Inspector,
     thickness: Vec<f32>,
@@ -180,6 +188,9 @@ impl Editor {
                 reverse: false,
                 axis: 2,
                 plane: 0.,
+                tilt: 0.,
+                spin: 0.,
+                both: false,
                 wall: 2.,
                 res: 64.,
                 keep_other: false,
@@ -203,6 +214,7 @@ impl Editor {
             colour: [0.94, 0.87, 0.74],
             buffers: None,
             area: Default::default(),
+            cut_bounds: Default::default(),
             tree: None,
             stats: Default::default(),
             thickness: vec![],
@@ -279,6 +291,7 @@ impl Editor {
         self.message.clear()
     }
     fn invalidate(&mut self) {
+        self.cut_bounds.take();
         self.print_view.clear();
         self.buffers = None;
 
@@ -440,7 +453,11 @@ impl Editor {
         }
     }
     fn apply(&mut self) {
-        if let Some(st) = self.studio.stage.take() {
+        if let Some(mut st) = self.studio.stage.take() {
+            if st.name == "Plane cut" && st.parts.len() > self.parts.len() {
+                st.parts[st.index].visible = true;
+                st.parts.last_mut().unwrap().visible = true;
+            }
             self.record();
             self.parts = st.parts;
             self.index = st.index;
@@ -567,15 +584,16 @@ impl Editor {
                         out = m.extrude_steps(faces, *depth, *axis, *segments)?;
                     }
                     "Plane cut" => {
-                        out = Mesh::from(
-                            m.manifold()?.trim_by_plane(
-                                ([Vec3::X, Vec3::Y, Vec3::Z][s.axis]
-                                    * if s.reverse { -1. } else { 1. })
-                                .as_dvec3()
-                                .to_array(),
-                                (if s.reverse { -s.plane } else { s.plane }) as f64,
-                            ),
-                        )
+                        let (first, second) = s.cut(m)?;
+                        parts[i].groups.clear();
+                        out = first;
+                        if let Some(other) = second {
+                            let name = parts[i].name.clone();
+                            parts[i].name = format!("{name} · A");
+                            let mut part = Part::new(&format!("{name} · B"), other);
+                            part.visible = false;
+                            parts.push(part);
+                        }
                     }
                     "Mirror" => {
                         let mut scale = Vec3::ONE;
