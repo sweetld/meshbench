@@ -1,3 +1,4 @@
+mod area;
 mod capture;
 mod compute;
 mod drag;
@@ -118,6 +119,7 @@ struct Editor {
     selected: HashSet<usize>,
     colour: [f32; 3],
     buffers: Option<Arc<Vec<(wgpu::Buffer, u32, u32)>>>,
+    area: area::AreaSelect,
     tree: Option<Bvh>,
     stats: inspector::Inspector,
     thickness: Vec<f32>,
@@ -199,6 +201,7 @@ impl Editor {
             selected: HashSet::new(),
             colour: [0.94, 0.87, 0.74],
             buffers: None,
+            area: Default::default(),
             tree: None,
             stats: Default::default(),
             thickness: vec![],
@@ -255,6 +258,7 @@ impl Editor {
         }
     }
     fn reset(&mut self) {
+        self.area.cancel();
         self.patch = None;
         self.workspace.points.clear();
         self.workspace.rename = None;

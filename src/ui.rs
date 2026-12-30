@@ -507,6 +507,15 @@ impl Editor {
                     }
                 });
             }
+            if free && !locked {
+                self.area_input(
+                    ctx,
+                    r,
+                    resp.hovered() || resp.dragged_by(PointerButton::Primary),
+                );
+            } else {
+                self.area.cancel();
+            }
             if resp.hovered() || resp.dragged() {
                 if free {
                     self.interact(ctx, r)
@@ -594,6 +603,7 @@ impl Editor {
             ));
             self.draw_issues(r, &p);
             self.overlay(ctx, r, &p);
+            self.area.draw(self.studio.selection_mode, &p);
         });
         self.modals(ctx);
     }
@@ -827,6 +837,10 @@ impl Editor {
         if !brush || self.parts.is_empty() || !self.parts[self.index].visible {
             return;
         }
+        if self.tool == "Select" && self.studio.selection_mode >= 3 {
+            self.hover_hit = None;
+            return;
+        }
         if left && !press && self.last.is_some_and(|last| pos.distance(last) < 2.) {
             return;
         }
@@ -968,7 +982,10 @@ impl Editor {
             "Select" | "Sculpt" => {
                 if self.tool == "Select" {
                     ui.horizontal_wrapped(|ui| {
-                        for (i, label) in ["Brush", "Flat face", "Shell"].iter().enumerate() {
+                        for (i, label) in ["Brush", "Flat face", "Shell", "Rectangle", "Lasso"]
+                            .iter()
+                            .enumerate()
+                        {
                             ui.selectable_value(&mut self.studio.selection_mode, i, *label);
                         }
                     });
@@ -993,7 +1010,19 @@ impl Editor {
                     );
                 }
                 if self.tool == "Select" {
+                    if self.studio.selection_mode >= 3 {
+                        ui.checkbox(&mut self.area.through, "Select through");
+                        ui.small("Drag around triangle centres. Shift-drag subtracts.");
+                    }
                     ui.label(format!("{} faces selected", self.selected.len()));
+                    ui.horizontal(|ui| {
+                        if ui.button("Grow").clicked() {
+                            self.selection_ring(true);
+                        }
+                        if ui.button("Shrink").clicked() {
+                            self.selection_ring(false);
+                        }
+                    });
                     let n = self.parts[self.index].mesh.f.len();
                     if button(ui, "Select all") {
                         self.selected = (0..n).collect();
@@ -1033,32 +1062,69 @@ impl Editor {
                         self.parts[self.index].groups.insert(key, Arc::new(ids));
                         self.studio.group_name.clear();
                     }
-                    for name in self.parts[self.index]
-                        .groups
-                        .keys()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                    {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_sized([145., 24.], Button::new(&name).truncate())
-                                .on_hover_text("Recall these faces")
-                                .clicked()
-                            {
-                                self.selected = self.parts[self.index].groups[&name]
-                                    .iter()
-                                    .copied()
-                                    .collect();
-                                self.buffers = None;
-                            }
-                            if ui
-                                .small_button("×")
-                                .on_hover_text("Delete group only")
-                                .clicked()
-                            {
-                                self.record();
-                                self.parts[self.index].groups.remove(&name);
-                            }
+                    let names: Vec<_> = self.parts[self.index].groups.keys().cloned().collect();
+                    if !names.is_empty() {
+                        ui.small("Click to recall. Enter a new name above, then choose Rename.");
+                    }
+                    for name in names {
+                        ui.push_id(&name, |ui| {
+                            let ids = self.parts[self.index].groups[&name].clone();
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add_sized(
+                                        [144., 23.],
+                                        Button::new(format!("{} ({})", name, ids.len())).truncate(),
+                                    )
+                                    .on_hover_text(&name)
+                                    .clicked()
+                                {
+                                    self.selected = ids.iter().copied().collect();
+                                    self.buffers = None;
+                                }
+                                if ui
+                                    .small_button("×")
+                                    .on_hover_text("Delete group only")
+                                    .clicked()
+                                {
+                                    self.record();
+                                    self.parts[self.index].groups.remove(&name);
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .small_button("Add")
+                                    .on_hover_text("Add group to selection")
+                                    .clicked()
+                                {
+                                    self.selected.extend(ids.iter().copied());
+                                    self.buffers = None;
+                                }
+                                if ui
+                                    .small_button("Subtract")
+                                    .on_hover_text("Subtract group from selection")
+                                    .clicked()
+                                {
+                                    for i in ids.iter() {
+                                        self.selected.remove(i);
+                                    }
+                                    self.buffers = None;
+                                }
+                                let target = self.studio.group_name.trim().to_owned();
+                                if ui
+                                    .add_enabled(
+                                        !target.is_empty()
+                                            && !self.parts[self.index].groups.contains_key(&target),
+                                        Button::new("Rename").small(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.record();
+                                    let groups = &mut self.parts[self.index].groups;
+                                    groups.remove(&name);
+                                    groups.insert(target, ids);
+                                    self.studio.group_name.clear();
+                                }
+                            });
                         });
                     }
                     section(ui, "Bridge");
@@ -1172,7 +1238,9 @@ impl Editor {
                 }
                 ui.separator();
                 ui.label(
-                    if self.tool == "Select" && self.studio.selection_mode != 0 {
+                    if self.tool == "Select" && self.studio.selection_mode >= 3 {
+                        "Right drag rotates the view."
+                    } else if self.tool == "Select" && self.studio.selection_mode != 0 {
                         "Click to add. Shift-click to remove a region."
                     } else {
                         "Drag to paint. Hold Shift to reverse. Right drag rotates the view."

@@ -26,6 +26,23 @@ pub fn run(args: &[PathBuf]) {
         }
         if let Some(&name) = TOOLS.iter().find(|&&tool| t.as_os_str() == tool) {
             app.choose(name);
+            if name == "Select" && args.get(2).and_then(|v| v.to_str()) == Some("lasso") {
+                app.studio.selection_mode = 4;
+                let r = eg::Rect::from_min_max(eg::pos2(78., 36.), eg::pos2(1408., 846.));
+                app.select_area(
+                    r,
+                    &[
+                        eg::pos2(450., 100.),
+                        eg::pos2(970., 100.),
+                        eg::pos2(920., 330.),
+                        eg::pos2(510., 360.),
+                    ],
+                );
+                app.parts[0].groups.insert(
+                    "Vase rim".into(),
+                    Arc::new(app.selected.iter().copied().collect()),
+                );
+            }
             if name == "Select" && args.get(2).and_then(|s| s.to_str()) == Some("patch") {
                 let m = &app.parts[0].mesh;
                 app.selected = (0..m.f.len()).filter(|&i| m.tri(i)[0].z > 45.).collect();

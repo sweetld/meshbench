@@ -1,4 +1,4 @@
-# MeshBench 1.3 user manual
+# MeshBench 1.4 user manual
 
 ## Start and save
 
@@ -71,6 +71,21 @@ does not rule out self-intersections or internal surfaces.
    Inspect a cut through another copy. Increase resolution if walls disappear.
 6. Reduce at 50% targets half the triangles. Compare the count and silhouette
    with the original. Avoid reducing a detailed surface before sculpting.
+
+## Select regions and manage groups
+
+Press S and choose Rectangle or Lasso. Drag around triangle centres on
+the active object. Release to add them or hold Shift before dragging to
+subtract. Visible objects in front block selection. Select through includes
+the back and occluded surfaces of the active object. A tiny loop on a large
+triangle can miss its centre. Turn on wireframe with W to inspect the faces.
+
+Grow adds one ring across shared edges. Shrink removes one ring beside
+unselected faces. A fully selected shell with no unselected neighbours
+stays selected. Enter a name and choose Save selection to create a group.
+Click the group name to recall it. Add and Subtract combine it with the
+current selection. To rename a group, type an unused name in the same
+field and click Rename under that group. Ctrl+S stores groups in MB3.
 
 ## Select and sculpt
 
