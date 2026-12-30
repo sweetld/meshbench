@@ -858,7 +858,20 @@ impl Mesh {
         seen
     }
 
+    #[cfg(test)]
     pub fn extrude(&self, sel: &HashSet<usize>, distance: f32) -> Result<Self> {
+        self.extrude_steps(sel, distance, 0, 1)
+    }
+    pub fn extrude_steps(
+        &self,
+        sel: &HashSet<usize>,
+        distance: f32,
+        axis: usize,
+        segments: usize,
+    ) -> Result<Self> {
+        if axis > 3 || !(1..=32).contains(&segments) {
+            return Err("Invalid axis or wall segment count".into());
+        }
         if sel.is_empty()
             || !distance.is_finite()
             || distance <= 0.
@@ -871,6 +884,12 @@ impl Mesh {
             .map(|&i| self.normal(i))
             .sum::<Vec3>()
             .normalize_or_zero();
+        let dir = if axis == 0 {
+            dir
+        } else {
+            let v = [Vec3::X, Vec3::Y, Vec3::Z][axis - 1];
+            v * dir.dot(v).signum()
+        };
         if sel
             .iter()
             .any(|&i| self.normal(i).normalize_or_zero().dot(dir) < 0.001)
@@ -898,11 +917,35 @@ impl Mesh {
             });
         }
         let mut starts = HashSet::new();
-        for (a, b) in rim.into_values() {
+        for &(a, _) in rim.values() {
             if !starts.insert(a) {
                 return Err("Selected regions touch at a corner. Select one patch.".into());
             }
-            out.f.extend([[a, b, moved[&b]], [a, moved[&b], moved[&a]]]);
+        }
+        if rim.len() * segments > 1_000_000 {
+            return Err("Too many wall triangles. Reduce segments.".into());
+        }
+        let mut prev: HashMap<u32, u32> = starts.iter().map(|&k| (k, k)).collect();
+        for step in 1..=segments {
+            let mut next = HashMap::new();
+            for &k in &starts {
+                let id = if step == segments {
+                    moved[&k]
+                } else {
+                    out.p.push(
+                        self.p[k as usize] + dir * (distance * step as f32 / segments as f32),
+                    );
+                    (out.p.len() - 1) as u32
+                };
+                next.insert(k, id);
+            }
+            for &(a, b) in rim.values() {
+                out.f.extend([
+                    [prev[&a], prev[&b], next[&b]],
+                    [prev[&a], next[&b], next[&a]],
+                ]);
+            }
+            prev = next;
         }
         out.compact();
         out.check()?;

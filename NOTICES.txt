@@ -1,4 +1,4 @@
-MeshBench Rust 1.4.0 | Third-party software
+MeshBench Rust 1.5.0 | Third-party software
 
 ab_glyph 0.2.33 Apache-2.0 https://github.com/alexheretic/ab-glyph
                                  Apache License

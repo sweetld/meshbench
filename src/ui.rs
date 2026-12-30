@@ -1132,7 +1132,25 @@ impl Editor {
                     if button(ui, "Preview bridge") {
                         self.start("Bridge");
                     }
+                    if ui
+                        .add_enabled(
+                            !self.selected.is_empty() && self.selected.len() < n,
+                            Button::new("Separate faces"),
+                        )
+                        .on_hover_text(
+                            "Move selected faces to a new object. Cut edges remain open.",
+                        )
+                        .clicked()
+                    {
+                        self.start("Separate faces");
+                    }
                     section(ui, "Extrude outwards");
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, label) in ["Normal", "X", "Y", "Z"].iter().enumerate() {
+                            ui.selectable_value(&mut self.studio.extrude_axis, i, *label);
+                        }
+                    });
+                    ui.add(Slider::new(&mut self.studio.segments, 1..=32).text("Wall segments"));
                     ui.add(
                         DragValue::new(&mut self.studio.distance)
                             .range(0.01..=10000.)

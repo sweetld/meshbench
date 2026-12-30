@@ -1,4 +1,4 @@
-# MeshBench 1.4 user manual
+# MeshBench 1.5 user manual
 
 ## Start and save
 
@@ -71,6 +71,26 @@ does not rule out self-intersections or internal surfaces.
    Inspect a cut through another copy. Increase resolution if walls disappear.
 6. Reduce at 50% targets half the triangles. Compare the count and silhouette
    with the original. Avoid reducing a detailed surface before sculpting.
+
+## Separate, join and split
+
+Press S and select part of the active mesh. Separate faces moves those
+triangles to a new object and leaves the cut edges open. Extract copy
+keeps the original intact.
+
+Press B for the Object Browser. Hide anything you want to exclude and
+select one visible object. Join visible combines all visible objects
+under its name. Vertices remain separate, even where surfaces overlap.
+Use Boolean Union to fuse solids. Split shells makes one object per
+edge-connected component, including open surfaces. The largest by triangle
+count becomes active. Shells touching only at a vertex are independent.
+The limit is 2,048 shells per operation. Groups follow their faces and
+duplicate names receive a numeric suffix on join. Ctrl+Z undoes each step.
+
+For extrusion, start with a closed cube. Choose Select > Flat face and
+click the top. Choose Normal or Z, set 5 mm and 4 wall segments, then
+preview. W shows the extra rings. The chosen axis points outwards and
+must agree with all selected faces. Inspect for overlaps before applying.
 
 ## Select regions and manage groups
 

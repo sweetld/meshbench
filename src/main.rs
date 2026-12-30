@@ -7,6 +7,7 @@ mod gpu;
 mod history;
 mod inspector;
 mod mesh;
+mod objects;
 mod preferences;
 mod printing;
 mod recovery;
@@ -465,7 +466,15 @@ impl Editor {
         let i = self.index;
         let s = self.s.clone();
         let bridge = (name == "Bridge").then(|| self.selected.clone());
-        let extrusion = (name == "Extrude").then(|| (self.selected.clone(), self.studio.distance));
+        let selection = (name == "Separate faces").then(|| self.selected.clone());
+        let extrusion = (name == "Extrude").then(|| {
+            (
+                self.selected.clone(),
+                self.studio.distance,
+                self.studio.extrude_axis,
+                self.studio.segments,
+            )
+        });
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -478,6 +487,12 @@ impl Editor {
         });
         std::thread::spawn(move || {
             let work = || -> Result<JobResult> {
+                if name == "Join visible" {
+                    return objects::join(parts, i);
+                }
+                if matches!(name, "Separate faces" | "Split shells") {
+                    return objects::divide(parts, i, selection.as_ref());
+                }
                 let m = &parts[i].mesh;
                 if name == "Thickness" {
                     return Ok(JobResult::Thickness(m.measure(&progress, &cancel)));
@@ -548,8 +563,8 @@ impl Editor {
                         }
                     }
                     "Extrude" => {
-                        let (faces, depth) = extrusion.as_ref().unwrap();
-                        out = m.extrude(faces, *depth)?;
+                        let (faces, depth, axis, segments) = extrusion.as_ref().unwrap();
+                        out = m.extrude_steps(faces, *depth, *axis, *segments)?;
                     }
                     "Plane cut" => {
                         out = Mesh::from(

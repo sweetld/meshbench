@@ -351,6 +351,31 @@ fn staged_edits() {
         }
         assert!(a.studio.stage.is_some(), "{name} failed {}", a.message);
     };
+    let mut obj = editor();
+    obj.add(Part::new("Block", cube()));
+    obj.selected.insert(0);
+    for op in ["Separate faces", "Join visible", "Split shells"] {
+        obj.start(op);
+        for _ in 0..1000 {
+            obj.poll(&ctx);
+            if obj.job.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            obj.parts.len(),
+            if op == "Join visible" { 1 } else { 2 },
+            "{op} {}",
+            obj.message
+        );
+    }
+    for count in [1, 2, 1] {
+        obj.undo(false);
+        assert_eq!(obj.parts.len(), count);
+    }
+    assert_eq!(obj.parts[0].mesh.f, cube().f);
+    assert_eq!(obj.parts[0].mesh.p, cube().p);
     let mut open = editor();
     let mut m = cube();
     m.f.remove(0);
@@ -1066,4 +1091,67 @@ fn brush_refines_sparse_centre_and_mirror() {
         assert!(m.p.iter().filter(|v| v.distance(p) < 10.).count() > 25);
     }
     assert!(m.manifold().is_ok());
+}
+
+#[test]
+fn joined_shells_groups_and_hidden_objects() {
+    let mut a = Part::new("A", cube());
+    a.groups.insert("Rim".into(), Arc::new(vec![0, 2]));
+    let mut b = a.clone();
+    b.name = "B".into();
+    let mut hidden = a.clone();
+    hidden.visible = false;
+    let JobResult::Scene(parts, i) = objects::join(vec![b, hidden, a], 2).unwrap() else {
+        panic!()
+    };
+    assert_eq!(i, 1);
+    assert!(!parts[0].visible);
+    assert_eq!(parts[1].mesh.f.len(), 24);
+    assert_eq!(*parts[1].groups["Rim (2)"], vec![12, 14]);
+    let JobResult::Scene(p, j) = objects::divide(parts, i, None).unwrap() else {
+        panic!()
+    };
+    assert_eq!(j, 1);
+    assert_eq!(p.len(), 3);
+    assert_eq!(*p[2].groups["Rim (2)"], vec![0, 2]);
+    assert_eq!(*p[1].groups["Rim"], vec![0, 2]);
+    assert!(p.iter().all(|part| part.mesh.manifold().is_ok()));
+}
+#[test]
+fn split_open_corner_and_separate() {
+    let mut m = cube();
+    m.f = vec![[0, 1, 2], [2, 3, 4], [4, 3, 5]];
+    let mut a = Part::new("Open", m);
+    a.groups.insert("Both".into(), Arc::new(vec![0, 2]));
+    let JobResult::Scene(p, _) = objects::divide(vec![a.clone()], 0, None).unwrap() else {
+        panic!()
+    };
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[0].mesh.f.len(), 2);
+    assert_eq!(*p[0].groups["Both"], vec![1]);
+    let JobResult::Scene(p, i) = objects::divide(vec![a], 0, Some(&HashSet::from([0, 1]))).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(i, 1);
+    assert_eq!(p[0].name, "Open");
+    assert_eq!(p[1].mesh.f.len(), 2);
+    assert!(p.iter().all(|o| *o.groups["Both"] == vec![0]));
+}
+#[test]
+fn segmented_extrusion() {
+    let m = cube();
+    for axis in 1..=3 {
+        for sign in [-1., 1.] {
+            let f = (0..m.f.len())
+                .find(|&i| m.normal(i)[axis - 1] * sign > 0.)
+                .unwrap();
+            let patch = m.region(f, true);
+            let result = m.extrude_steps(&patch, 5., axis, 4).unwrap();
+            assert_eq!(result.f.len(), 44);
+            assert_eq!(result.manifold().unwrap().volume().round(), 10000.);
+            assert!(result.edges().values().all(|(n, _)| *n == 2));
+            assert!(m.extrude_steps(&patch, 5., axis % 3 + 1, 4).is_err());
+        }
+    }
 }

@@ -217,6 +217,26 @@ impl Editor {
                 self.set_visibility(false)
             }
         });
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.parts[self.index].visible
+                        && self.parts.iter().filter(|p| p.visible).count() > 1,
+                    Button::new("Join visible"),
+                )
+                .on_hover_text("Combine visible objects without welding or solid union")
+                .clicked()
+            {
+                self.start("Join visible");
+            }
+            if ui
+                .button("Split shells")
+                .on_hover_text("Separate edge-connected components of the active object")
+                .clicked()
+            {
+                self.start("Split shells");
+            }
+        });
         if let Some(name) = &mut self.workspace.rename {
             let resp = ui.add(
                 TextEdit::singleline(name)
