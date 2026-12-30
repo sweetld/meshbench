@@ -376,6 +376,31 @@ fn staged_edits() {
     }
     assert_eq!(obj.parts[0].mesh.f, cube().f);
     assert_eq!(obj.parts[0].mesh.p, cube().p);
+    let mut layout = editor();
+    layout.add(Part::new("First", cube()));
+    layout.duplicate();
+    layout.duplicate();
+    layout.edit_tab(6);
+    let original = layout.parts.clone();
+    let camera = layout.cam;
+    stage(&mut layout, "Snap after");
+    layout.discard();
+    assert_eq!(layout.cam.at, camera.at);
+    assert_eq!(layout.cam.span, camera.span);
+    stage(&mut layout, "Fixed gaps");
+    layout.apply();
+    assert_ne!(layout.parts[2].mesh.p, original[2].mesh.p);
+    layout.undo(false);
+    for (p, q) in original.iter().zip(&layout.parts) {
+        assert_eq!(p.mesh.p, q.mesh.p);
+    }
+    layout.choose("Print");
+    stage(&mut layout, "Arrange");
+    layout.apply();
+    layout.undo(false);
+    for (p, q) in original.iter().zip(&layout.parts) {
+        assert_eq!(p.mesh.p, q.mesh.p);
+    }
     let mut open = editor();
     let mut m = cube();
     m.f.remove(0);

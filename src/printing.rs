@@ -51,7 +51,22 @@ pub fn filament(volume: f64, density: f64, dia: f64) -> (f64, f64) {
 }
 
 // Fit the largest footprints first. Commit only if every visible part fits.
+#[cfg(test)]
 pub fn pack(parts: &mut [Part], bed: Vec3, gap: f32) -> Result<()> {
+    pack_options(parts, bed, gap, 0., true)
+}
+pub fn pack_options(
+    parts: &mut [Part],
+    bed: Vec3,
+    gap: f32,
+    margin: f32,
+    rotate: bool,
+) -> Result<()> {
+    let bed = bed - vec3(2. * margin, 2. * margin, 0.);
+    if bed.min_element() <= 0. || margin < 0. || gap < 0. {
+        return Err("Check edge margin, spacing and bed dimensions.".into());
+    }
+
     let mut jobs: Vec<_> = parts
         .iter()
         .enumerate()
@@ -71,7 +86,7 @@ pub fn pack(parts: &mut [Part], bed: Vec3, gap: f32) -> Result<()> {
     for (i, l, d) in jobs {
         let mut choice = None;
         for (w, h, turn) in [(d.x, d.y, false), (d.y, d.x, true)] {
-            if w > bed.x || d.z > bed.z {
+            if (turn && !rotate) || w > bed.x || d.z > bed.z {
                 continue;
             }
             for k in 0..=rows.len() {

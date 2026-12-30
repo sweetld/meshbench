@@ -7,6 +7,7 @@ mod files;
 mod gpu;
 mod history;
 mod inspector;
+mod layout;
 mod mesh;
 mod objects;
 mod preferences;
@@ -76,6 +77,7 @@ struct Settings {
     limit_error: bool,
     tolerance: f32,
     angle: f32,
+    layout: layout::Layout,
     bed: Vec3,
     gap: f32,
     post: f32,
@@ -202,6 +204,7 @@ impl Editor {
                 limit_error: false,
                 tolerance: 0.1,
                 angle: 45.,
+                layout: Default::default(),
                 bed: Vec3::new(220., 220., 250.),
                 gap: 8.,
                 post: 1.,
@@ -316,7 +319,8 @@ impl Editor {
     }
     fn fit(&mut self) {
         let (l, h) = bounds(
-            self.parts
+            self.shown()
+                .0
                 .iter()
                 .filter(|p| p.visible)
                 .flat_map(|p| p.mesh.p.iter().copied()),
@@ -504,6 +508,10 @@ impl Editor {
         });
         std::thread::spawn(move || {
             let work = || -> Result<JobResult> {
+                if name != "Arrange" && layout::placement(name) {
+                    s.layout.run(&mut parts, i, s.other, name)?;
+                    return Ok(JobResult::Scene(parts, i));
+                }
                 if name == "Join visible" {
                     return objects::join(parts, i);
                 }
@@ -664,7 +672,13 @@ impl Editor {
                     }
                     "Minimise height" => out.orient(),
                     "Arrange" => {
-                        printing::pack(&mut parts, s.bed, s.gap)?;
+                        printing::pack_options(
+                            &mut parts,
+                            s.bed,
+                            s.gap,
+                            s.layout.margin,
+                            s.layout.rotate,
+                        )?;
                         return Ok(JobResult::Scene(parts, i));
                     }
                     "Optimise orientation" => printing::orient_for_bed(&mut out, s.bed, s.angle)?,
@@ -712,31 +726,35 @@ impl Editor {
                     };
                     match result {
                         Ok(JobResult::Scene(parts, i)) | Ok(JobResult::Surface(parts, i)) => {
-                            if matches!(
-                                name.as_str(),
-                                "Hollow"
-                                    | "Plane cut"
-                                    | "Extrude"
-                                    | "Repair"
-                                    | "Remesh"
-                                    | "Surface"
-                                    | "Make solid"
-                                    | "Bridge"
-                                    | "Optimise orientation"
-                                    | "Supports"
-                                    | "Branching supports"
-                                    | "Union"
-                                    | "Subtract"
-                                    | "Intersect"
-                                    | "Reduce"
-                            ) {
+                            if layout::placement(&name)
+                                || matches!(
+                                    name.as_str(),
+                                    "Hollow"
+                                        | "Plane cut"
+                                        | "Extrude"
+                                        | "Repair"
+                                        | "Remesh"
+                                        | "Surface"
+                                        | "Make solid"
+                                        | "Bridge"
+                                        | "Optimise orientation"
+                                        | "Supports"
+                                        | "Branching supports"
+                                        | "Union"
+                                        | "Subtract"
+                                        | "Intersect"
+                                        | "Reduce"
+                                )
+                            {
                                 self.studio.clip = name == "Hollow";
                                 if self.studio.clip {
                                     self.s.axis = 0;
                                     self.s.plane = parts[i].mesh.center().x;
                                     self.s.reverse = true
                                 }
+                                let placement = layout::placement(&name);
                                 self.studio.stage = Some(studio::Stage {
+                                    prior_camera: placement.then_some(self.cam),
                                     counts: Default::default(),
                                     name,
                                     parts,
@@ -744,15 +762,16 @@ impl Editor {
                                 });
                                 self.buffers = None;
                                 self.message.clear();
+                                if placement {
+                                    self.fit();
+                                }
                                 return;
                             }
                             self.record();
                             self.parts = parts;
                             self.index = i;
                             self.reset();
-                            if name == "Arrange" {
-                                self.fit()
-                            }
+
                             self.message = format!("{name} complete")
                         }
                         Ok(JobResult::Thickness(t)) => {

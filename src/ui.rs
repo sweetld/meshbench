@@ -1365,10 +1365,17 @@ impl Editor {
                         ui.label("Tests six directions for bed contact and overhangs.");
                         section(ui, "All visible objects");
                         number(ui, "Gap (mm)", &mut self.s.gap, 0.5..=100.);
-                        if button(ui, "Arrange on bed") {
+                        number(
+                            ui,
+                            "Edge margin (mm)",
+                            &mut self.s.layout.margin,
+                            0.0..=1000.,
+                        );
+                        ui.checkbox(&mut self.s.layout.rotate, "Allow 90° rotation");
+                        if button(ui, "Preview bed layout") {
                             self.start("Arrange");
                         }
-                        ui.label("May turn parts 90°. Arrange before generating supports.");
+                        ui.label("Hidden parts stay in place. Arrange before generating supports.");
                     }
                     1 => {
                         section(ui, "Active object");

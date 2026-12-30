@@ -1,4 +1,4 @@
-# MeshBench 1.6 user manual
+# MeshBench 1.7 user manual
 
 ## Start and save
 
@@ -71,6 +71,27 @@ does not rule out self-intersections or internal surfaces.
    Inspect a cut through another copy. Increase resolution if walls disappear.
 6. Reduce at 50% targets half the triangles. Compare the count and silhouette
    with the original. Avoid reducing a detailed surface before sculpting.
+
+## Precision layout
+
+Use B to show only the parts involved. In Edit > Align, choose the object
+to move and a separate visible reference. Choose X, Y or Z and a gap.
+Snap before places the active maximum below the reference minimum. Snap
+after places its minimum above the reference maximum. Touch sets the gap
+to zero. Distances use axis-aligned bounding boxes, so curved surfaces may
+still be apart. Uncheck Centre on other two axes to move on one axis only.
+Min, Centre and Max align corresponding bounds. Match centres uses all axes.
+
+Fixed gaps orders visible objects by projected centre and keeps the first
+in place. Equal gaps needs three or more visible objects and leaves both
+ends fixed. Centre group on bed translates the visible assembly as one,
+placing its lowest point at Z zero. These operations can produce overlaps.
+
+Print > Bed > Preview bed layout packs visible parts separately. Set the
+edge margin and inter-part gap. Disable rotation for a fixed orientation.
+The row layout may miss a possible fit. Try a smaller gap or manual placement.
+Preview before generating supports. Apply commits the whole preview as one
+undoable edit. Cancel leaves the objects unchanged.
 
 ## Angled plane cuts
 

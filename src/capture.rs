@@ -57,6 +57,12 @@ pub fn run(args: &[PathBuf]) {
             }
             if name == "Edit" {
                 match args.get(2).and_then(|s| s.to_str()) {
+                    Some("align") => {
+                        app.duplicate();
+                        app.duplicate();
+                        app.fit();
+                        app.edit_tab(6);
+                    }
                     Some("repair") => app.edit_tab(5),
                     Some("cut") => app.edit_tab(1),
                     Some("angled") => {

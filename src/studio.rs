@@ -1,6 +1,7 @@
 use super::*;
 use std::f32::consts::{PI, TAU};
 pub struct Stage {
+    pub prior_camera: Option<Camera>,
     pub counts: std::cell::OnceCell<((usize, usize), (usize, usize))>,
     pub parts: Scene,
     pub index: usize,
@@ -84,6 +85,9 @@ impl Editor {
         }
     }
     pub fn discard(&mut self) {
+        if let Some(c) = self.studio.stage.as_ref().and_then(|v| v.prior_camera) {
+            self.cam = c;
+        }
         self.studio.stage = None;
         self.studio.clip = self.studio.tab == 1;
         self.preview = None;
@@ -179,7 +183,25 @@ impl Editor {
                 self.stats.panel(ui, m);
             }
             let supports = matches!(name.as_str(), "Supports" | "Branching supports");
-            if supports {
+            if layout::placement(&name) {
+                ui.label(format!(
+                    "{} visible objects",
+                    st.parts.iter().filter(|p| p.visible).count()
+                ));
+                let d = m.center() - self.parts[self.index].mesh.center();
+                ui.label(format!(
+                    "Active shift (mm)\nX {:+.2}   Y {:+.2}   Z {:+.2}",
+                    d.x, d.y, d.z
+                ));
+                if name == "Arrange" {
+                    ui.label(format!(
+                        "Edge margin {:.2} mm · gap {:.2} mm",
+                        self.s.layout.margin, self.s.gap
+                    ));
+                } else {
+                    ui.small("Check for overlaps and bed clearance before printing.");
+                }
+            } else if supports {
                 ui.label(format!("{} new support triangles", m.f.len()));
                 ui.label("Apply adds a separate support object. Inspect contacts in a slicer.");
             } else if name != "Plane cut" || st.parts.len() == self.parts.len() {
@@ -260,6 +282,7 @@ impl Editor {
                     "Reduce",
                     "Hollow",
                     "Repair",
+                    "Align",
                 ]
                 .iter()
                 .enumerate()
@@ -276,6 +299,7 @@ impl Editor {
             return;
         }
         match self.studio.tab {
+            6 => self.layout_panel(ui),
             0 => {
                 ui.horizontal(|ui| {
                     for (i, n) in ["Move", "Rotate", "Scale"].iter().enumerate() {
