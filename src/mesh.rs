@@ -323,6 +323,21 @@ impl Mesh {
             }
         }
     }
+    pub fn refine_dab(&mut self, pt: Vec3, r: f32, options: &BrushOptions, center: Vec3) {
+        let axis = [Vec3::ZERO, Vec3::X, Vec3::Y, Vec3::Z][options.mirror];
+        let other = pt - 2. * axis * (pt - center).dot(axis);
+        let ratio = [0.32, 0.18, 0.09][options.detail];
+        for _ in 0..14 {
+            let before = self.f.len();
+            if before >= 1_500_000 {
+                break;
+            }
+            self.split_edges(Some((pt, r)), ratio, (options.mirror != 0).then_some(other));
+            if before == self.f.len() {
+                break;
+            }
+        }
+    }
     pub fn sculpt(
         &mut self,
         pt: Vec3,
@@ -339,29 +354,14 @@ impl Mesh {
         let other = center + reflect(pt - center);
         let mirrored = options.mirror != 0;
         if adaptive {
-            let ratio = [0.32, 0.18, 0.09][options.detail];
-            // A tiny brush on a broad facet may still have no nearby vertices
-            // after four splits. Continue locally until the centre is covered.
-            for pass in 0..14 {
-                if pass >= 4 && self.p.iter().any(|p| p.distance_squared(pt) < r * r * 0.25) {
-                    break;
-                }
-                let before = self.f.len();
-                if before >= 1_500_000 {
-                    break;
-                }
-                self.split_edges(Some((pt, r)), ratio, mirrored.then_some(other));
-                if before == self.f.len() {
-                    break;
-                }
-            }
+            self.refine_dab(pt, r, options, center);
         }
-        let normals = if kind == "Inflate" || options.front_only {
+        let normals = if matches!(kind, "Inflate" | "Polish") || options.front_only {
             self.normals()
         } else {
             Vec::new()
         };
-        let avg = if kind == "Smooth" {
+        let avg = if matches!(kind, "Smooth" | "Polish" | "Scrape") {
             self.average()
         } else {
             Vec::new()
@@ -371,7 +371,11 @@ impl Mesh {
             t * t * (3. - 2. * t)
         };
         let other_n = reflect(n);
-        if let Some(engine) = &options.compute {
+        if let Some(engine) = options
+            .compute
+            .as_ref()
+            .filter(|_| !matches!(kind, "Scrape" | "Polish"))
+        {
             let mode = match kind {
                 "Inflate" => 1.,
                 "Smooth" => 2.,
@@ -409,6 +413,8 @@ impl Mesh {
                 let tangent = delta - normal * normal.dot(delta);
                 let motion = match kind {
                     "Smooth" => avg[i] - *p,
+                    "Polish" => normals[i] * normals[i].dot(avg[i] - *p) * 0.7,
+                    "Scrape" => normal * normal.dot(avg[i] - *p).min(0.),
                     "Flatten" => normal * normal.dot(delta),
                     "Inflate" => normals[i] * r * 0.16,
                     "Pinch" => tangent * 0.55,
@@ -1148,7 +1154,7 @@ impl Mesh {
     ) -> (bool, usize) {
         if adaptive
             || options.front_only
-            || matches!(kind, "Smooth" | "Inflate")
+            || matches!(kind, "Smooth" | "Inflate" | "Polish" | "Scrape")
             || self.p.len() < 4096
         {
             return self.sculpt(pt, n, r, strength, kind, adaptive, options, center);

@@ -1,4 +1,4 @@
-# MeshBench 1.2 user manual
+# MeshBench 1.3 user manual
 
 ## Start and save
 
@@ -73,6 +73,17 @@ does not rule out self-intersections or internal surfaces.
    with the original. Avoid reducing a detailed surface before sculpting.
 
 ## Select and sculpt
+
+Try the vase with a 12 mm brush and strength 0.5. Grab follows the pointer
+across the screen. Move pulls a patch out when you drag up and pushes it
+in when you drag down. Both keep the original patch throughout the stroke.
+Scrape lowers local peaks. Polish softens peaks and dimples along vertex
+normals. These four brushes run on the CPU. Shift reverses the displacement.
+
+Adaptive subdivision targets the selected detail at the stroke and its mirror.
+Refinement stops after 14 passes or at the triangle budget. Face groups
+disable subdivision. A small brush on a large face may need a larger radius.
+
 
 S enters Select. Left-drag paints faces. Shift reverses the stroke.
 Extract copy makes a separate surface. Delete with no faces selected can

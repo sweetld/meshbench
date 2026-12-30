@@ -1,4 +1,6 @@
-# MeshBench 1.2.0 for Linux x86-64
+# MeshBench 1.3.0 for Linux x86-64
+
+MeshBench 1.3 adds Grab, Move, Scrape and Polish to Sculpt. Adaptive refinement now continues past the first nearby vertex on broad faces. The new brushes run on the CPU and support mirroring.
 
 Press M to save and recall named views and fixed measurements. Bookmarks are included in recovery checkpoints and MB3 saves. Keep a separate copy before adding bookmarks if you also use older versions. Projects without bookmarks retain the original file format.
 
@@ -6,8 +8,8 @@ Press M to save and recall named views and fixed measurements. Bookmarks are inc
 
 Place the file in ~/Applications. From that directory run
 
-    chmod +x MeshBench-1.2.0-x86_64.AppImage
-    ./MeshBench-1.2.0-x86_64.AppImage --install-desktop
+    chmod +x MeshBench-1.3.0-x86_64.AppImage
+    ./MeshBench-1.3.0-x86_64.AppImage --install-desktop
 
 Use the actual downloaded filename if a suffix was added. Start MeshBench
 from the application menu. Use --manual for the guide, --self-test for

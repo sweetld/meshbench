@@ -197,6 +197,30 @@ fn viewport_stroke_undo() {
     assert_eq!(app.parts[0].mesh.p, old.p);
     app.undo(true);
     assert_ne!(app.parts[0].mesh.volume(), old.volume());
+    for (kind, offset) in [("Grab", vec2(50., 0.)), ("Move", vec2(0., -45.))] {
+        app.s.brush = kind;
+        app.s.adaptive = false;
+        app.s.radius = 12.;
+        let pos = pos2(857., 440.);
+        let original = app.parts[0].mesh.clone();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(&mut app, vec![Event::PointerMoved(pos), button(pos, true)]);
+        assert_eq!(app.parts[0].mesh.p, original.p);
+        frame(&mut app, vec![Event::PointerMoved(pos + offset)]);
+        let moved = app.parts[0].mesh.clone();
+        assert_ne!(moved.p, original.p);
+        frame(&mut app, vec![Event::PointerMoved(pos + offset * 1.5)]);
+        frame(&mut app, vec![Event::PointerMoved(pos + offset)]);
+        assert_eq!(app.parts[0].mesh.p, moved.p);
+        frame(&mut app, vec![button(pos + offset, false)]);
+        app.undo(false);
+        assert_eq!(app.parts[0].mesh.p, original.p);
+    }
 }
 
 #[test]
@@ -995,4 +1019,51 @@ fn invalid_camera_rejected() {
     std::fs::write(&path,r#"{"parts":[],"bookmarks":[{"name":"Bad","camera":{"at":[0,0,0],"yaw":0,"tilt":0,"span":0,"ortho":false},"pair":null}]}"#).unwrap();
     assert!(files::open_scene(&path).is_err());
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn scrape_and_polish_sidedness() {
+    for height in [-0.2, 0.2] {
+        for kind in ["Scrape", "Polish"] {
+            let mut mesh = Mesh {
+                p: vec![Vec3::Z * height, Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Y],
+                f: vec![[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1]],
+            };
+            let at = mesh.p[0];
+            mesh.sculpt(
+                at,
+                Vec3::Z,
+                0.9,
+                1.,
+                kind,
+                false,
+                &BrushOptions::default(),
+                Vec3::ZERO,
+            );
+            if kind == "Scrape" && height < 0. {
+                assert_eq!(mesh.p[0], at)
+            } else {
+                assert!(mesh.p[0].z.abs() < height.abs());
+            }
+            assert_eq!(mesh.p[1], Vec3::X);
+        }
+    }
+}
+
+#[test]
+fn brush_refines_sparse_centre_and_mirror() {
+    let mut m = Mesh::primitive("Cube", 2150.);
+    let center = m.center();
+    let at = Vec3::new(330., 111., 2150.);
+    let opt = BrushOptions {
+        mirror: 1,
+        detail: 1,
+        ..Default::default()
+    };
+    m.refine_dab(at, 10., &opt, center);
+    for x in [330., -330.] {
+        let p = Vec3::new(x, 111., 2150.);
+        assert!(m.p.iter().filter(|v| v.distance(p) < 10.).count() > 25);
+    }
+    assert!(m.manifold().is_ok());
 }

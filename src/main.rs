@@ -1,5 +1,6 @@
 mod capture;
 mod compute;
+mod drag;
 mod files;
 mod gpu;
 mod history;
@@ -123,6 +124,7 @@ struct Editor {
     grid: bool,
     wire: bool,
     browser: bool,
+    patch: Option<drag::Drag>,
     stroke: bool,
     print_view: printing::PrintView,
     compute: Option<Arc<compute::Compute>>,
@@ -203,6 +205,7 @@ impl Editor {
             grid: true,
             wire: false,
             browser: true,
+            patch: None,
             stroke: false,
             print_view: Default::default(),
             compute: None,
@@ -252,6 +255,7 @@ impl Editor {
         }
     }
     fn reset(&mut self) {
+        self.patch = None;
         self.workspace.points.clear();
         self.workspace.rename = None;
         self.last_engine.clear();

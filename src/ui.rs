@@ -515,6 +515,7 @@ impl Editor {
             if !ctx.input(|i| i.pointer.primary_down()) {
                 self.stroke = false;
                 self.gizmo = None;
+                self.patch = None;
                 self.last = None
             }
             gradient(&p, r);
@@ -829,6 +830,11 @@ impl Editor {
         if left && !press && self.last.is_some_and(|last| pos.distance(last) < 2.) {
             return;
         }
+        let dragging = self.tool == "Sculpt" && matches!(self.s.brush, "Grab" | "Move");
+        if dragging && left && !press {
+            self.drag_patch(r, pos, shift);
+            return;
+        }
         let (o, d) = self.cam.ray(r, pos);
         let m = &self.parts[self.index].mesh;
         let tree = self.tree.get_or_insert_with(|| Bvh::build(m));
@@ -842,6 +848,10 @@ impl Editor {
             return;
         }
         self.last = Some(pos);
+        if dragging {
+            self.patch = Some(drag::Drag::new(pos, pt, m.normal(i).normalize_or_zero()));
+            return;
+        }
         if self.tool == "Select" {
             if self.studio.selection_mode != 0 {
                 if press {
@@ -966,7 +976,10 @@ impl Editor {
                 if self.tool == "Sculpt" {
                     section(ui, "Brush");
                     ui.horizontal_wrapped(|ui| {
-                        for b in ["Inflate", "Draw", "Smooth", "Flatten", "Pinch", "Crease"] {
+                        for b in [
+                            "Inflate", "Draw", "Smooth", "Flatten", "Pinch", "Crease", "Grab",
+                            "Move", "Scrape", "Polish",
+                        ] {
                             ui.selectable_value(&mut self.s.brush, b, b);
                         }
                     });
@@ -1080,7 +1093,7 @@ impl Editor {
                     }
                 } else {
                     let mut use_gpu = self.brush_options.compute.is_some();
-                    if ui.add_enabled(self.compute.is_some(),Checkbox::new(&mut use_gpu,"GPU brush (experimental)")).on_hover_text("Only deformation runs on the GPU. Data transfer may be slower than CPU sculpting.").changed(){
+                    if ui.add_enabled(self.compute.is_some() && !matches!(self.s.brush,"Grab"|"Move"|"Scrape"|"Polish"),Checkbox::new(&mut use_gpu,"GPU brush (experimental)")).on_hover_text("Only deformation runs on the GPU. Data transfer may be slower than CPU sculpting.").changed(){
                         self.brush_options.compute=if use_gpu{self.compute.clone()}else{None};
                         self.last_engine.clear();
                     }
@@ -1145,6 +1158,10 @@ impl Editor {
                         ui.label("Splits long edges locally. Limit 1.5M triangles.");
                     }
                     ui.label(match self.s.brush {
+                        "Grab" => "Drag a patch across the screen.",
+                        "Move" => "Drag up to pull out or down to push in.",
+                        "Scrape" => "Shave high points above their neighbours.",
+                        "Polish" => "Soften ridges and dimples along local normals.",
                         "Pinch" => "Pull material towards the stroke.",
                         "Crease" => "Carve a narrow groove.",
                         "Flatten" => "Level the surface at the contact point.",
